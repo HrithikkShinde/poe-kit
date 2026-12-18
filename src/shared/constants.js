@@ -100,6 +100,7 @@ export const IPC_CHANNELS = {
   PRICE_CHECK_RUN: "priceCheck:run",
   PRICE_CHECK_CLIPBOARD: "priceCheck:clipboard",
   OVERLAY_HIDE: "overlay:hide",
+  OVERLAY_READY: "overlay:ready",
   UPDATE_CHECK: "update:check",
   UPDATE_DOWNLOAD: "update:download",
   UPDATE_INSTALL: "update:install",

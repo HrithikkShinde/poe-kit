@@ -6,7 +6,7 @@ const OVERLAY_HEIGHT = 630;
 
 export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
   let overlayWin = null;
-  let ready = false;
+  let rendererReady = false;
   let pendingPayload = null;
 
   const ensureWindow = () => {
@@ -39,18 +39,7 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
 
     overlayWin.on("closed", () => {
       overlayWin = null;
-      ready = false;
-    });
-
-    overlayWin.webContents.on("did-finish-load", () => {
-      ready = true;
-      if (pendingPayload) {
-        overlayWin.webContents.send(
-          IPC_CHANNELS.EVENT_PRICE_CHECK_TRIGGERED,
-          pendingPayload
-        );
-        pendingPayload = null;
-      }
+      rendererReady = false;
     });
 
     if (process.env.NODE_ENV === "development") {
@@ -90,11 +79,18 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     win.show();
     win.focus();
 
-    if (ready) {
+    if (rendererReady) {
       win.webContents.send(IPC_CHANNELS.EVENT_PRICE_CHECK_TRIGGERED, payload);
     } else {
       pendingPayload = payload;
     }
+  };
+
+  const markRendererReady = () => {
+    rendererReady = true;
+    const payload = pendingPayload;
+    pendingPayload = null;
+    return payload;
   };
 
   const hide = () => {
@@ -107,8 +103,9 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     if (overlayWin && !overlayWin.isDestroyed()) {
       overlayWin.destroy();
       overlayWin = null;
+      rendererReady = false;
     }
   };
 
-  return { ensureWindow, showAtCursor, hide, destroy };
+  return { ensureWindow, showAtCursor, markRendererReady, hide, destroy };
 };

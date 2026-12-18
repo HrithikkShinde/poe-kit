@@ -219,4 +219,21 @@ Adds 8(6-9) to 17(14-18) [Physical|Physical] Damage to [Attack|Attacks]
     expect(parsed.modTiers["+34% to Lightning Resistance"]).toBe("S2");
     expect(parsed.totalEleRes).toBe(98);
   });
+
+  it("tags lines under { Implicit Modifier } header as implicit even without (implicit) suffix", () => {
+    const raw = `Item Class: Tablet
+Rarity: Normal
+Ritual Tablet
+--------
+Item Level: 70
+--------
+{ Implicit Modifier }
+Adds Ritual Altars to a Map
+10 uses remaining
+--------
+Can be used in a personal Map Device to add modifiers to a Map.`;
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed.implicitMods).toContain("Adds Ritual Altars to a Map");
+    expect(parsed.implicitMods).toContain("10 uses remaining");
+  });
 });

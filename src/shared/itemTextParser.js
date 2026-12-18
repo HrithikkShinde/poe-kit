@@ -272,8 +272,12 @@ export const parseClipboardItemText = rawText => {
 
   for (let sIdx = 1; sIdx < sections.length; sIdx += 1) {
     const lines = sections[sIdx];
-    const hasImplicitTag = lines.some(l => /\(implicit\)$/i.test(l));
-    const hasEnchantTag = lines.some(l => /\(enchant\)$/i.test(l));
+    const hasImplicitTag =
+      lines.some(l => /\(implicit\)$/i.test(l)) ||
+      lines.some(l => /^\{\s*Implicit Modifier/i.test(l));
+    const hasEnchantTag =
+      lines.some(l => /\(enchant\)$/i.test(l)) ||
+      lines.some(l => /^\{\s*Enchant Modifier/i.test(l));
     let pendingTier = null;
 
     for (const line of lines) {

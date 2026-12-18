@@ -185,6 +185,8 @@ export default function OverlayPriceCheck() {
 
   const leaguesRef = useRef(leagues);
   leaguesRef.current = leagues;
+  const gameRef = useRef(game);
+  gameRef.current = game;
   const leaguesReadyRef = useRef(null);
 
   const theme = useMemo(() => createGameTheme(game), [game]);
@@ -246,7 +248,8 @@ export default function OverlayPriceCheck() {
   };
 
   useEffect(() => {
-    const unsub = window.poeApi.onPriceCheckTriggered(async payload => {
+    const handleIncomingPayload = async payload => {
+      if (!payload) return;
       setLoading(true);
       setResult(null);
       setErrorMsg("");
@@ -258,7 +261,7 @@ export default function OverlayPriceCheck() {
       try {
         const prep = await window.poeApi.parsePriceCheck({
           rawText: payload?.rawText || "",
-          fallbackGame: payload?.preferredGame || game,
+          fallbackGame: payload?.preferredGame || gameRef.current,
         });
         if (!prep?.parsedItem) {
           setErrorMsg("No valid Path of Exile item copied.");
@@ -296,9 +299,19 @@ export default function OverlayPriceCheck() {
         setErrorMsg(err.message || String(err));
         setLoading(false);
       }
-    });
+    };
+
+    const unsub = window.poeApi.onPriceCheckTriggered(handleIncomingPayload);
+    if (typeof window.poeApi.overlayReady === "function") {
+      window.poeApi
+        .overlayReady()
+        .then(pending => {
+          if (pending) handleIncomingPayload(pending);
+        })
+        .catch(() => {});
+    }
     return unsub;
-  }, [game]);
+  }, []);
 
   const triggerManualSearch = (nextFilters = filters, nextOpts = searchOptions) => {
     const manualOpts = { ...nextOpts, manualSearch: true };

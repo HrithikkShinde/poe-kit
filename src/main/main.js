@@ -539,6 +539,10 @@ const registerIpcHandlers = () => {
     return true;
   });
 
+  ipcMain.handle(IPC_CHANNELS.OVERLAY_READY, () =>
+    overlayController ? overlayController.markRendererReady() : null
+  );
+
   ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, () =>
     updateService ? updateService.checkForUpdates() : null
   );
@@ -1104,11 +1108,12 @@ if (!gotLock) {
       mainWindow.setAlwaysOnTop(true, "floating");
     }
 
-    // Pre-create frameless floating Ctrl+D overlay controller
+    // Pre-create & pre-warm frameless floating Ctrl+D overlay controller
     overlayController = createOverlayController({
       preloadPath: path.join(__dirname, "preload.cjs"),
       rendererHtmlPath: path.join(__dirname, "../dist-renderer/index.html"),
     });
+    overlayController.ensureWindow();
 
     // Auto-update service (GitHub Releases + electron-updater)
     updateService = createUpdateService({

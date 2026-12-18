@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld("poeApi", {
   readClipboardForPriceCheck: () =>
     ipcRenderer.invoke(IPC_CHANNELS.PRICE_CHECK_CLIPBOARD),
   hideOverlay: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_HIDE),
+  overlayReady: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_READY),
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_DOWNLOAD),
   installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_INSTALL),
