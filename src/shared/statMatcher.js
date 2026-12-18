@@ -192,8 +192,13 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
     });
   }
 
-  // Sort by importance weight descending, auto-enable top 4 value-driving stats
+  // Sort by importance weight descending.
+  // For Unique items, leave mods unchecked by default so base price loads instantly (user can click any roll to filter).
   matched.sort((a, b) => b.weight - a.weight);
+  if (parsedItem?.rarity === "Unique") {
+    return matched.map(m => ({ ...m, enabled: false }));
+  }
+
   let enabledCount = 0;
   return matched.map(m => {
     if (m.enabled && enabledCount < 4) {

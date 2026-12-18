@@ -168,4 +168,21 @@ Item Level: 81
     expect(matched.some(m => m.statId === "implicit.stat_2901986750" && m.tier === "IMP")).toBe(true);
     expect(matched.some(m => m.statId === "explicit.stat_3299347043" && m.tier === "P3")).toBe(true);
   });
+
+  it("leaves mod filters unchecked by default for Unique items so base price loads immediately", () => {
+    const index = buildStatIndex(MOCK_STATS_RESPONSE);
+    const item = parseClipboardItemText(`Item Class: Belts
+Rarity: Unique
+Zerphi's Genesis
+Heavy Belt
+--------
+Item Level: 82
+--------
++64 to maximum Life
++32% to Lightning Resistance`);
+
+    const matched = matchItemModsToStats(item, index);
+    expect(matched.length).toBeGreaterThan(0);
+    expect(matched.every(m => m.enabled === false)).toBe(true);
+  });
 });

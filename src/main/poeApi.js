@@ -13,13 +13,25 @@ export const createPoeApi = ({
   fetchImpl = globalThis.fetch,
   onRateLimitChange = () => {},
 } = {}) => {
-  const limiters = {
+  // Separate limiters for /search vs /fetch (GGG enforces independent rate-limit buckets!)
+  const fetchLimiters = {
     [GAMES.POE1]: new TradeRateLimiter({
-      minIntervalMs: 1200,
+      minIntervalMs: 350,
       onStatusChange: limited => onRateLimitChange(GAMES.POE1, limited),
     }),
     [GAMES.POE2]: new TradeRateLimiter({
-      minIntervalMs: 1200,
+      minIntervalMs: 350,
+      onStatusChange: limited => onRateLimitChange(GAMES.POE2, limited),
+    }),
+  };
+
+  const searchLimiters = {
+    [GAMES.POE1]: new TradeRateLimiter({
+      minIntervalMs: 350,
+      onStatusChange: limited => onRateLimitChange(GAMES.POE1, limited),
+    }),
+    [GAMES.POE2]: new TradeRateLimiter({
+      minIntervalMs: 350,
       onStatusChange: limited => onRateLimitChange(GAMES.POE2, limited),
     }),
   };
@@ -101,7 +113,7 @@ export const createPoeApi = ({
 
   const fetchItemDetails = (ids, game, searchId) => {
     const targetGame = game === GAMES.POE2 ? GAMES.POE2 : GAMES.POE1;
-    const limiter = limiters[targetGame];
+    const limiter = fetchLimiters[targetGame];
 
     return limiter.schedule(async () => {
       const url = getFetchUrl(ids, targetGame, searchId);
@@ -171,7 +183,7 @@ export const createPoeApi = ({
 
   const resolveSearchId = (game, league, queryObj) => {
     const targetGame = game === GAMES.POE2 ? GAMES.POE2 : GAMES.POE1;
-    const limiter = limiters[targetGame];
+    const limiter = searchLimiters[targetGame];
 
     return limiter.schedule(async () => {
       const url = getSearchUrl(targetGame, league);
@@ -266,7 +278,7 @@ export const createPoeApi = ({
       return cached.value;
     }
 
-    const limiter = limiters[targetGame];
+    const limiter = searchLimiters[targetGame];
     const searchData = await limiter.schedule(async () => {
       const url = getSearchUrl(targetGame, league);
       const response = await fetchImpl(url, {
@@ -346,6 +358,10 @@ export const createPoeApi = ({
     fetchStatsData,
     fetchItemsData,
     searchAndFetchComparables,
-    isRateLimited: game => limiters[game]?.isRateLimited() || false,
+    isRateLimited: game =>
+      Boolean(
+        fetchLimiters[game]?.isRateLimited() ||
+          searchLimiters[game]?.isRateLimited()
+      ),
   };
 };

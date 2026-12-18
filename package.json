@@ -1,7 +1,7 @@
 {
   "name": "poe-kit",
   "productName": "POE Kit",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Desktop tool for Path of Exile 1 & 2 to manage live searches, direct whispers, and async trade notifications",
   "main": "./dist-electron/main.cjs",
   "scripts": {

@@ -31,9 +31,11 @@ describe("rateLimiter", () => {
       expect(computeCooldownMs(rules, null)).toBe(45000);
     });
 
-    it("backs off for period when hits reach maxHits - 1", () => {
-      const rules = parseRateLimitRules("12:4:60,16:12:300", "11:4:0,5:12:0");
-      expect(computeCooldownMs(rules, null)).toBe(4000);
+    it("backs off for period only when hits reach maxHits (not early)", () => {
+      const belowMax = parseRateLimitRules("12:4:60,16:12:300", "11:4:0,5:12:0");
+      expect(computeCooldownMs(belowMax, null)).toBe(0);
+      const atMax = parseRateLimitRules("12:4:60,16:12:300", "12:4:0,5:12:0");
+      expect(computeCooldownMs(atMax, null)).toBe(4000);
     });
 
     it("returns 0 when well within limits", () => {

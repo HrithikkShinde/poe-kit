@@ -58,7 +58,7 @@ export const computeCooldownMs = (rules, retryAfterHeader) => {
   for (const rule of rules) {
     if (rule.activeRestrictionSec > 0) {
       maxDelayMs = Math.max(maxDelayMs, rule.activeRestrictionSec * 1000);
-    } else if (rule.currentHits >= Math.max(1, rule.maxHits - 1)) {
+    } else if (rule.currentHits >= Math.max(1, rule.maxHits)) {
       maxDelayMs = Math.max(maxDelayMs, rule.periodSec * 1000);
     }
   }
