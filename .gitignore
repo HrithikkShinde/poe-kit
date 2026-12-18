@@ -1,20 +1,22 @@
 # Node dependencies
-/node_modules
+node_modules/
 
-# Production versions
-/app/main.prod.js*
-/app/renderer.prod.js*
+# Build & packaged outputs
+dist-electron/
+dist-renderer/
+release/
+deliverables/
+coverage/
 
-# Packaged versions
-/release
-/deliverables
+# Rust build artifacts
+win32-helper/target/
 
-# Test coverage
-/coverage
-
-# Environment variables
-/.env*
+# Environment & local secrets
+.env*
 !.env.example
+config.json
+exile-live-data.json
 
-# Yarn error logs
-/yarn-error.log
+# Logs
+*.log
+yarn-error.log

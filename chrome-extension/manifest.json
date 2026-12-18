@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "POE Kit — PoE 1 & 2 Sync",
+  "version": "3.1.0",
+  "description": "Automatically syncs your Path of Exile Chrome session and sends trade search tabs to your local POE Kit desktop app.",
+  "permissions": [
+    "cookies",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.pathofexile.com/*",
+    "https://pathofexile.com/*",
+    "https://pathofexile2.com/*",
+    "http://127.0.0.1:49152/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "POE Kit — Sync & Capture"
+  }
+}

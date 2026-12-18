@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>POE Kit Sync</title>
+    <style>
+      body {
+        width: 310px;
+        margin: 0;
+        padding: 14px;
+        font-family: "Segoe UI", Arial, sans-serif;
+        background: #0d121c;
+        color: #f0f2f5;
+      }
+      h3 {
+        margin: 0 0 10px 0;
+        font-size: 15px;
+        color: #38bdf8;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        margin-bottom: 5px;
+      }
+      .ok { color: #4ade80; font-weight: 600; }
+      .miss { color: #f87171; font-weight: 600; }
+      .warn { color: #fbbf24; font-weight: 600; }
+      hr {
+        border: none;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        margin: 10px 0;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 7px 9px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #141a26;
+        color: #f0f2f5;
+        font-size: 12px;
+        margin-bottom: 8px;
+      }
+      button {
+        width: 100%;
+        margin-top: 6px;
+        padding: 8px 12px;
+        border: none;
+        border-radius: 6px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        background: #38bdf8;
+        color: #0b0f17;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .gold {
+        background: #d4a853;
+        color: #121016;
+      }
+      .secondary {
+        background: #1f2636;
+        color: #e2e8f0;
+      }
+      #status {
+        margin-top: 10px;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <h3>POE Kit — Chrome Sync</h3>
+    <div class="row">
+      <span>POESESSID:</span>
+      <span id="poeStatus">Checking...</span>
+    </div>
+    <div class="row">
+      <span>cf_clearance:</span>
+      <span id="cfStatus">Checking...</span>
+    </div>
+    <div class="row">
+      <span>Desktop App:</span>
+      <span id="appStatus">Checking...</span>
+    </div>
+
+    <button id="syncBtn" class="gold" disabled>Sync Chrome Session to App</button>
+
+    <hr />
+
+    <div class="row">
+      <span>Current Tab:</span>
+      <span id="tabStatus">Checking...</span>
+    </div>
+    <input id="labelInput" placeholder="Search label (optional)" />
+    <button id="trackLiveBtn" disabled>+ Track Current Tab Live</button>
+    <button id="saveBmBtn" class="secondary" disabled>★ Save Tab to Bookmarks</button>
+
+    <div id="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

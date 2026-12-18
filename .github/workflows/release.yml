@@ -1,0 +1,46 @@
+name: Release POE Kit (Windows)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native Win32 helper (Rust)
+        working-directory: win32-helper
+        run: cargo build --release
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Lint & Test
+        run: |
+          npm run lint
+          npm test
+
+      - name: Build Electron & Renderer
+        run: npm run build
+
+      - name: Package & Publish Windows Installer + Portable (.exe)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win --x64 --publish always

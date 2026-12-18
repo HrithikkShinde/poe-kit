@@ -1,0 +1,222 @@
+import { describe, it, expect } from "vitest";
+import {
+  parseClipboardItemText,
+  detectGameFromItemText,
+  itemFromLiveListing,
+} from "../src/shared/itemTextParser.js";
+
+const SAMPLE_POE2_RARE_RING = `Item Class: Rings
+Rarity: Rare
+Woe Grip
+Prismatic Ring
+--------
+Requirements:
+Level: 54
+--------
+Item Level: 81
+--------
++8% to all Elemental Resistances (implicit)
+--------
+13% increased Rarity of Items found
++16% to all Elemental Resistances
++32% to Lightning Resistance
++64 to maximum Life`;
+
+const SAMPLE_POE2_TABLET = `Item Class: Tablets
+Rarity: Unique
+Wraeclast Besieged
+Breach Tablet
+--------
+Item Level: 81
+--------
+Area contains an additional Breach`;
+
+const SAMPLE_POE1_RARE_BOOTS = `Item Class: Boots
+Rarity: Rare
+Gale Stride
+Sorcerer Boots
+--------
+Energy Shield: 84 (augmented)
+--------
+Requirements:
+Level: 67
+Int: 123
+--------
+Sockets: B-B-B-B
+--------
+Item Level: 84
+--------
++72 to maximum Life
+30% increased Movement Speed
++42% to Fire Resistance
++38% to Cold Resistance`;
+
+describe("itemTextParser", () => {
+  it("parses PoE 2 Rare Ring clipboard text with implicit/explicit mods and rolls", () => {
+    const parsed = parseClipboardItemText(SAMPLE_POE2_RARE_RING);
+    expect(parsed).not.toBeNull();
+    expect(parsed.itemClass).toBe("Rings");
+    expect(parsed.rarity).toBe("Rare");
+    expect(parsed.name).toBe("Woe Grip");
+    expect(parsed.baseType).toBe("Prismatic Ring");
+    expect(parsed.ilvl).toBe(81);
+    expect(parsed.reqLevel).toBe(54);
+    expect(parsed.implicitMods).toEqual(["+8% to all Elemental Resistances"]);
+    expect(parsed.explicitMods).toEqual([
+      "13% increased Rarity of Items found",
+      "+16% to all Elemental Resistances",
+      "+32% to Lightning Resistance",
+      "+64 to maximum Life",
+    ]);
+    expect(parsed.totalEleRes).toBe(104);
+    expect(parsed.maxLife).toBe(64);
+    expect(parsed.rarityFind).toBe(13);
+  });
+
+  it("parses PoE 2 Unique Tablet and detects game as poe2", () => {
+    const parsed = parseClipboardItemText(SAMPLE_POE2_TABLET);
+    expect(parsed.rarity).toBe("Unique");
+    expect(parsed.name).toBe("Wraeclast Besieged");
+    expect(parsed.baseType).toBe("Breach Tablet");
+    expect(detectGameFromItemText(SAMPLE_POE2_TABLET)).toBe("poe2");
+  });
+
+  it("parses PoE 1 Rare Boots with colored sockets and detects game as poe1", () => {
+    const parsed = parseClipboardItemText(SAMPLE_POE1_RARE_BOOTS);
+    expect(parsed.itemClass).toBe("Boots");
+    expect(parsed.moveSpeed).toBe(30);
+    expect(parsed.totalEleRes).toBe(80);
+    expect(parsed.maxLife).toBe(72);
+    expect(detectGameFromItemText(SAMPLE_POE1_RARE_BOOTS)).toBe("poe1");
+  });
+
+  it("returns null for non-PoE clipboard text", () => {
+    expect(parseClipboardItemText("")).toBeNull();
+    expect(parseClipboardItemText("hello world")).toBeNull();
+  });
+
+  it("converts a Live Feed listing object into unified price-check item shape", () => {
+    const converted = itemFromLiveListing({
+      itemTitle: "Woe Grip Prismatic Ring",
+      frameType: 2,
+      ilvl: 81,
+      game: "poe2",
+      priceAmount: 5,
+      priceCurrency: "chaos",
+      emptyPrefixes: 2,
+      emptySuffixes: 1,
+      mods: ["+16% to all Elemental Resistances", "+32% to Lightning Resistance"],
+    });
+    expect(converted.rarity).toBe("Rare");
+    expect(converted.totalEleRes).toBe(80);
+    expect(converted.listedPriceAmount).toBe(5);
+    expect(converted.listedPriceCurrency).toBe("chaos");
+    expect(converted.emptyPrefixes).toBe(2);
+  });
+
+  it("detects PoE 2 Magic Tablet (singular Item Class: Tablet) as poe2", () => {
+    const raw = `Item Class: Tablet
+Rarity: Magic
+Bountiful Ritual Tablet of the Dogma
+--------
+Item Level: 80
+--------
+10% increased Quantity of Items found in your Maps`;
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed.detectedGame).toBe("poe2");
+    expect(parsed.rarity).toBe("Magic");
+    expect(parsed.itemClass).toBe("Tablet");
+  });
+
+  it("calculates weapon pDPS, eDPS, and totalDPS from clipboard text", () => {
+    const raw = `Item Class: Bows
+Rarity: Rare
+Havoc Mark
+Expert Dualstring Bow
+--------
+Physical Damage: 100-200 (augmented)
+Elemental Damage: 40-60 (augmented), 20-40 (augmented)
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.50 (augmented)
+--------
+Item Level: 82`;
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed.weaponDps).not.toBeNull();
+    expect(parsed.weaponDps.pDps).toBe(225);
+    expect(parsed.weaponDps.eDps).toBe(120);
+    expect(parsed.weaponDps.totalDps).toBe(345);
+    expect(parsed.weaponDps.aps).toBe(1.5);
+  });
+
+  it("flags dangerous Waystone / Map modifiers", () => {
+    const raw = `Item Class: Waystones
+Rarity: Rare
+Blighted Path
+Waystone (Tier 15)
+--------
+Item Level: 82
+--------
+Monsters reflect 18% of Elemental Damage
+Players cannot Regenerate Life, Mana or Energy Shield
+-12% maximum Player Resistances
+Monsters deal 45% extra Physical Damage as Chaos`;
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed.dangerousMods.length).toBeGreaterThanOrEqual(3);
+    expect(parsed.dangerousMods.some(d => /reflect/i.test(d))).toBe(true);
+    expect(parsed.dangerousMods.some(d => /regen/i.test(d))).toBe(true);
+    expect(parsed.dangerousMods.some(d => /max.*res/i.test(d))).toBe(true);
+  });
+
+  it("extracts per-mod Prefix/Suffix tiers (P1/S2) from Ctrl+Alt+C clipboard text", () => {
+    const raw = `Item Class: Gloves
+Rarity: Rare
+Opulent Gloves
+Expert Intricate Gloves
+--------
+Item Level: 73
+--------
+{ Prefix Modifier "Athlete's" (Tier: 3) — Life }
++102 to maximum Life
+{ Suffix Modifier "of the Drake" (Tier: 2) — Elemental, Fire, Resistance }
++42% to Fire Resistance`;
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed.emptyPrefixes).toBe(2);
+    expect(parsed.emptySuffixes).toBe(2);
+    expect(parsed.modTiers["+102 to maximum Life"]).toBe("P3");
+    expect(parsed.modTiers["+42% to Fire Resistance"]).toBe("S2");
+  });
+
+  it("cleans PoE 2 Ctrl+Alt+C bracket markup and multi-range roll parentheses", () => {
+    const raw = `Item Class: Rings
+Rarity: Rare
+Golem Eye
+Ruby Ring
+--------
+Requirements:
+Level: 65
+--------
+Item Level: 82
+--------
+{ Implicit Modifier — Elemental, Fire, Resistance }
++22(20-30)% to [Resistances|Fire Resistance] (implicit)
+--------
+{ Prefix Modifier "Glinting" (Tier: 4) — Damage, Physical, Attack }
+Adds 8(6-9) to 17(14-18) [Physical|Physical] Damage to [Attack|Attacks]
+{ Suffix Modifier "of the Rainbow" (Tier: 1) — Elemental, Resistance }
++14(12-16)% to all [Elemental|Elemental] [Resistances|Resistances]
+{ Suffix Modifier "of the Tempest" (Tier: 2) — Elemental, Lightning, Resistance }
++34(31-35)% to [Resistances|Lightning Resistance]`;
+
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed.implicitMods).toEqual(["+22% to Fire Resistance"]);
+    expect(parsed.explicitMods).toEqual([
+      "Adds 8 to 17 Physical Damage to Attacks",
+      "+14% to all Elemental Resistances",
+      "+34% to Lightning Resistance",
+    ]);
+    expect(parsed.modTiers["Adds 8 to 17 Physical Damage to Attacks"]).toBe("P4");
+    expect(parsed.modTiers["+14% to all Elemental Resistances"]).toBe("S1");
+    expect(parsed.modTiers["+34% to Lightning Resistance"]).toBe("S2");
+    expect(parsed.totalEleRes).toBe(98);
+  });
+});

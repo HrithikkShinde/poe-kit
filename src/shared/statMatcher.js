@@ -1,0 +1,344 @@
+const ITEM_CLASS_TO_CATEGORY = {
+  ring: "accessory.ring",
+  rings: "accessory.ring",
+  amulet: "accessory.amulet",
+  amulets: "accessory.amulet",
+  belt: "accessory.belt",
+  belts: "accessory.belt",
+  boots: "armour.boots",
+  gloves: "armour.gloves",
+  helmet: "armour.helmet",
+  helmets: "armour.helmet",
+  "body armour": "armour.chest",
+  "body armours": "armour.chest",
+  shield: "armour.shield",
+  shields: "armour.shield",
+  buckler: "armour.buckler",
+  bucklers: "armour.buckler",
+  foci: "armour.focus",
+  focus: "armour.focus",
+  quiver: "armour.quiver",
+  quivers: "armour.quiver",
+  bow: "weapon.bow",
+  bows: "weapon.bow",
+  crossbow: "weapon.crossbow",
+  crossbows: "weapon.crossbow",
+  wand: "weapon.wand",
+  wands: "weapon.wand",
+  staff: "weapon.staff",
+  staves: "weapon.staff",
+  quarterstaff: "weapon.warstaff",
+  quarterstaves: "weapon.warstaff",
+  sceptre: "weapon.sceptre",
+  sceptres: "weapon.sceptre",
+  spear: "weapon.spear",
+  spears: "weapon.spear",
+  jewel: "jewel",
+  jewels: "jewel",
+  tablet: "map.tablet",
+  tablets: "map.tablet",
+  waystone: "map.waystone",
+  waystones: "map.waystone",
+  charm: "flask",
+  charms: "flask",
+};
+
+const normalizeTemplateKey = text =>
+  String(text || "")
+    .toLowerCase()
+    .replace(/[+-]?\d+(?:\.\d+)?/g, "#")
+    .replace(/\+#/g, "#")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const extractNumbers = text => {
+  const matches = String(text || "").match(/-?\d+(?:\.\d+)?/g);
+  return matches ? matches.map(Number).filter(Number.isFinite) : [];
+};
+
+const computeModWeight = text => {
+  const t = String(text || "").toLowerCase();
+  if (/level of all .*skills?/i.test(t)) return 100;
+  if (/movement speed/i.test(t)) return 95;
+  if (/to spirit\b/i.test(t)) return 92;
+  if (/total elemental resistance/i.test(t)) return 90;
+  if (/to maximum life/i.test(t)) return 88;
+  if (/to maximum energy shield|increased energy shield/i.test(t)) return 85;
+  if (/rarity of items found/i.test(t)) return 82;
+  if (/chaos resistance/i.test(t)) return 80;
+  if (/critical (hit|strike) (chance|damage|multiplier)/i.test(t)) return 78;
+  if (/(attack|cast) speed/i.test(t)) return 76;
+  if (/to all elemental resistances/i.test(t)) return 74;
+  if (/to (fire|cold|lightning) resistance/i.test(t)) return 62;
+  if (/to all attributes|to (strength|dexterity|intelligence)/i.test(t)) return 58;
+  return 40;
+};
+
+/**
+ * Indexes GGG's /api/trade[2]/data/stats response into a fast normalized Map.
+ */
+export const buildStatIndex = statsGroups => {
+  const byKey = new Map();
+  const pseudoIds = new Map();
+
+  for (const group of Array.isArray(statsGroups) ? statsGroups : []) {
+    const groupId = group?.id || "";
+    for (const entry of Array.isArray(group?.entries) ? group.entries : []) {
+      if (!entry?.id || !entry?.text) continue;
+      if (groupId === "pseudo") {
+        pseudoIds.set(entry.id, entry.text);
+      }
+      const key = normalizeTemplateKey(entry.text);
+      if (!byKey.has(key)) {
+        byKey.set(key, []);
+      }
+      byKey.get(key).push({
+        id: entry.id,
+        text: entry.text,
+        group: groupId,
+      });
+    }
+  }
+
+  return { byKey, pseudoIds };
+};
+
+export const matchItemModsToStats = (parsedItem, statIndex) => {
+  if (!parsedItem || !statIndex?.byKey) return [];
+
+  const matched = [];
+  const seenStatIds = new Set();
+
+  // Add Pseudo Total Elemental Resistance when available and item has Ele Res
+  if (
+    parsedItem.totalEleRes > 0 &&
+    statIndex.pseudoIds?.has("pseudo.pseudo_total_elemental_resistance")
+  ) {
+    matched.push({
+      statId: "pseudo.pseudo_total_elemental_resistance",
+      text: `+${parsedItem.totalEleRes}% total Elemental Resistance`,
+      value: parsedItem.totalEleRes,
+      weight: 90,
+      enabled: true,
+      isPseudo: true,
+    });
+    seenStatIds.add("pseudo.pseudo_total_elemental_resistance");
+  }
+
+  const candidateEntries = [
+    ...(parsedItem.explicitMods || []).map(text => ({ text, modType: "explicit" })),
+    ...(parsedItem.fracturedMods || []).map(text => ({ text, modType: "fractured" })),
+    ...(parsedItem.craftedMods || []).map(text => ({ text, modType: "crafted" })),
+    ...(parsedItem.implicitMods || []).map(text => ({ text, modType: "implicit" })),
+    ...(parsedItem.enchantMods || []).map(text => ({ text, modType: "enchant" })),
+  ];
+
+  for (const { text: modText, modType } of candidateEntries) {
+    const key = normalizeTemplateKey(modText);
+    const candidates = statIndex.byKey.get(key);
+    if (!candidates || candidates.length === 0) continue;
+
+    const preferredGroup =
+      modType === "implicit"
+        ? "implicit"
+        : modType === "enchant"
+          ? "enchant"
+          : modType === "fractured"
+            ? "fractured"
+            : modType === "crafted"
+              ? "crafted"
+              : "explicit";
+
+    const chosen =
+      candidates.find(c => c.group === preferredGroup) ||
+      candidates.find(c => c.group === "explicit") ||
+      candidates[0];
+    if (seenStatIds.has(chosen.id)) continue;
+    seenStatIds.add(chosen.id);
+
+    const nums = extractNumbers(modText);
+    const avgVal =
+      nums.length > 0
+        ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length)
+        : null;
+
+    // If pseudo ele res is already added, don't auto-enable individual ele res mods
+    const isIndividualEleRes =
+      /to (all elemental|fire|cold|lightning) resist/i.test(modText) &&
+      seenStatIds.has("pseudo.pseudo_total_elemental_resistance");
+
+    const tier =
+      modType === "implicit"
+        ? "IMP"
+        : modType === "enchant"
+          ? "ENC"
+          : parsedItem.modTiers?.[modText] || (modType === "crafted" ? "CRAFT" : null);
+
+    const baseWeight = computeModWeight(modText);
+    const weight =
+      modType === "implicit" || modType === "enchant"
+        ? Math.max(35, baseWeight - 12)
+        : baseWeight;
+
+    matched.push({
+      statId: chosen.id,
+      text: modText,
+      value: avgVal,
+      weight,
+      tier,
+      modType,
+      enabled: !isIndividualEleRes && modType !== "implicit" && modType !== "enchant",
+      isPseudo: false,
+    });
+  }
+
+  // Sort by importance weight descending, auto-enable top 4 value-driving stats
+  matched.sort((a, b) => b.weight - a.weight);
+  let enabledCount = 0;
+  return matched.map(m => {
+    if (m.enabled && enabledCount < 4) {
+      enabledCount += 1;
+      return m;
+    }
+    return { ...m, enabled: false };
+  });
+};
+
+const buildMinMax = (minRaw, maxRaw) => {
+  const out = {};
+  if (minRaw !== undefined && minRaw !== null && minRaw !== "") {
+    const n = Number(minRaw);
+    if (Number.isFinite(n)) out.min = n;
+  }
+  if (maxRaw !== undefined && maxRaw !== null && maxRaw !== "") {
+    const n = Number(maxRaw);
+    if (Number.isFinite(n)) out.max = n;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+};
+
+export const buildTradeSearchQuery = (
+  parsedItem,
+  matchedStats = [],
+  { game = "poe2", relaxFactor = 0.8, customFilters = null, searchOptions = null } = {}
+) => {
+  const opts = searchOptions || {};
+  const filtersToUse = Array.isArray(customFilters)
+    ? customFilters.filter(f => f.enabled)
+    : matchedStats.filter(f => f.enabled);
+
+  const statFilters = filtersToUse.map(f => {
+    const minVal =
+      f.min !== undefined && f.min !== null && f.min !== ""
+        ? Number(f.min)
+        : Number.isFinite(f.value) && f.value > 0
+          ? Math.max(1, Math.floor(f.value * relaxFactor))
+          : undefined;
+    const maxVal =
+      f.max !== undefined && f.max !== null && f.max !== ""
+        ? Number(f.max)
+        : undefined;
+
+    const value = {};
+    if (Number.isFinite(minVal)) value.min = minVal;
+    if (Number.isFinite(maxVal)) value.max = maxVal;
+
+    return {
+      id: f.statId,
+      value,
+      disabled: false,
+    };
+  });
+
+  const statusOption = opts.status || (game === "poe2" ? "securable" : "online");
+
+  const query = {
+    status: { option: statusOption },
+    stats: [{ type: "and", filters: statFilters }],
+  };
+
+  const filters = {};
+  const ensureFilterGroup = groupName => {
+    if (!filters[groupName]) {
+      filters[groupName] = { filters: {} };
+    }
+    return filters[groupName].filters;
+  };
+
+  if (parsedItem?.rarity === "Unique" && parsedItem.name && parsedItem.baseType) {
+    query.name = parsedItem.name;
+    query.type = parsedItem.baseType;
+  } else if (
+    (parsedItem?.rarity === "Currency" || parsedItem?.rarity === "Gem") &&
+    parsedItem.baseType
+  ) {
+    query.type = parsedItem.baseType;
+  } else if (parsedItem?.baseTypeResolved && parsedItem?.resolvedBaseType) {
+    query.type = parsedItem.resolvedBaseType;
+  } else {
+    const category =
+      ITEM_CLASS_TO_CATEGORY[String(parsedItem?.itemClass || "").toLowerCase()];
+    if (category) {
+      ensureFilterGroup("type_filters").category = { option: category };
+    } else if (parsedItem?.baseType && parsedItem?.rarity !== "Magic") {
+      query.type = parsedItem.baseType;
+    }
+  }
+
+  // Property filters: Rarity, iLvl
+  if (opts.rarity && opts.rarity !== "any") {
+    ensureFilterGroup("type_filters").rarity = { option: opts.rarity };
+  }
+  if (opts.ilvl?.enabled) {
+    const range = buildMinMax(opts.ilvl.min, opts.ilvl.max);
+    if (range) ensureFilterGroup("type_filters").ilvl = range;
+  }
+
+  // Requirements: Required Level
+  if (opts.reqLevel?.enabled) {
+    const range = buildMinMax(opts.reqLevel.min, opts.reqLevel.max);
+    if (range) ensureFilterGroup("req_filters").lvl = range;
+  }
+
+  // Misc: Corrupted / Modifiable
+  if (opts.corrupted === "true" || opts.corrupted === "false") {
+    ensureFilterGroup("misc_filters").corrupted = { option: opts.corrupted };
+  }
+
+  // Equipment / Armour / Weapon filters
+  const eq = opts.equipment || {};
+  const isPoe2 = game === "poe2";
+  const applyEqRange = (key, poe2Field, poe1Group, poe1Field) => {
+    if (!eq[key]?.enabled) return;
+    const range = buildMinMax(eq[key].min, eq[key].max);
+    if (!range) return;
+    if (isPoe2) {
+      ensureFilterGroup("equipment_filters")[poe2Field] = range;
+    } else if (poe1Group && poe1Field) {
+      ensureFilterGroup(poe1Group)[poe1Field] = range;
+    }
+  };
+
+  applyEqRange("armour", "ar", "armour_filters", "ar");
+  applyEqRange("evasion", "ev", "armour_filters", "ev");
+  applyEqRange("energyShield", "es", "armour_filters", "es");
+  applyEqRange("spirit", "spirit", null, null);
+  applyEqRange("dps", "dps", "weapon_filters", "dps");
+
+  // Trade toolbar filters: Currency & Indexed time
+  if (opts.currency && opts.currency !== "any") {
+    ensureFilterGroup("trade_filters").price = { option: opts.currency };
+  }
+  if (opts.indexed && opts.indexed !== "any") {
+    ensureFilterGroup("trade_filters").indexed = { option: opts.indexed };
+  }
+
+  if (Object.keys(filters).length > 0) {
+    query.filters = filters;
+  }
+
+  return {
+    query,
+    sort: { price: "asc" },
+  };
+};
