@@ -378,7 +378,10 @@ export default function OverlayPriceCheck() {
     if (!comp?.hideoutToken) return;
     setStatusNote("");
     try {
-      await window.poeApi.travelToHideout(comp.hideoutToken, game);
+      await window.poeApi.travelToHideout({
+        game,
+        token: comp.hideoutToken,
+      });
       setStatusNote(`Teleporting to ${comp.seller || "seller"}'s hideout...`);
     } catch (err) {
       setStatusNote(`Hideout failed: ${err.message || String(err)}`);

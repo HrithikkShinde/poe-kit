@@ -2,84 +2,32 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
-
-env:
-  node_version: "16.10.0"
+    branches: [main]
 
 jobs:
-  lint:
+  verify:
     runs-on: ubuntu-latest
-    # Run CI on push to origin or on pull requests from forks
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
     timeout-minutes: 10
     steps:
-    - name: Print env
-      run: echo '${{ env.run_ci }}'
-    - uses: actions/checkout@v3
-    - name: Use Node.js ${{ env.node_version }}
-      uses: actions/setup-node@v3
-      with:
-        node-version: ${{ env.node_version }}
-        cache: 'yarn'
-    - name: Install JS dependencies
-      run: yarn install
-    - name: Lint
-      run: yarn lint
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-  test:
-    runs-on: ubuntu-latest
-    # Run CI on push to origin or on pull requests from forks
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
-    timeout-minutes: 10
-    steps:
-    - uses: actions/checkout@v3
-    - name: Use Node.js ${{ env.node_version }}
-      uses: actions/setup-node@v3
-      with:
-        node-version: ${{ env.node_version }}
-        cache: 'yarn'
-    - name: Install JS dependencies
-      run: yarn install
-    - name: Test
-      run: yarn test
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
 
-  build:
-    runs-on: windows-latest
-    # Run CI on push to origin or on pull requests from forks
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
-    timeout-minutes: 20
-    steps:
-    - name: Show current ref
-      run: echo ${{ github.ref }}
-    - uses: actions/checkout@v3
-    - name: Use Node.js ${{ env.node_version }}
-      uses: actions/setup-node@v3
-      with:
-        node-version: ${{ env.node_version }}
-        cache: 'yarn'
-    - name: Cache Electron dependencies
-      uses: actions/cache@v1
-      with:
-        path: ~\AppData\Local\electron
-        key: ${{ runner.OS }}-electron-dependencies-${{ hashFiles('**/yarn.lock') }}
-        restore-keys: |
-          ${{ runner.OS }}-electron-dependencies-
-    - name: Cache electron-builder dependencies
-      uses: actions/cache@v1
-      with:
-        path: ~\AppData\Local\electron-builder
-        key: ${{ runner.OS }}-electron-builder-dependencies-${{ hashFiles('**/yarn.lock') }}
-        restore-keys: |
-          ${{ runner.OS }}-electron-builder-dependencies-
-    - name: Install JS dependencies
-      run: yarn install
-    - name: Build
-      run: yarn package
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        EMAIL: ${{ secrets.EMAIL }}
-    - uses: actions/upload-artifact@v3
-      with:
-        path: release/*.exe
-        retention-days: 14
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit Tests
+        run: npm test
+
+      - name: Build Electron & Renderer
+        run: npm run build

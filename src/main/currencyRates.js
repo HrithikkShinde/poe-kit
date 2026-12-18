@@ -22,7 +22,7 @@ export const createCurrencyRateService = ({ fetchImpl = globalThis.fetch } = {})
           league
         )}&type=Currency`;
         const res = await fetchImpl(url, {
-          headers: { "User-Agent": "ExileLive/3.0.0" },
+          headers: { "User-Agent": "POE-Kit/2.0.3" },
         });
         if (res.ok) {
           const data = await res.json();

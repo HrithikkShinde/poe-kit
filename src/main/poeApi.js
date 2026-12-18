@@ -6,7 +6,7 @@ import {
 } from "../shared/tradeUrl.js";
 import { TradeRateLimiter } from "../shared/rateLimiter.js";
 
-const DEFAULT_USER_AGENT = "PoE-Live-Search-Manager/2.0.0";
+const DEFAULT_USER_AGENT = "POE-Kit/2.0.3";
 
 export const createPoeApi = ({
   store,

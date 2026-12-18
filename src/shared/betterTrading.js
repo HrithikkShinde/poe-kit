@@ -182,7 +182,7 @@ export const parseBetterTradingImport = (
 
 export const exportFolderToBetterTradingString = folder => {
   const payload = {
-    tit: folder?.title || "Exile Live Folder",
+    tit: folder?.title || "POE Kit Folder",
     gameVersion: folder?.game === GAMES.POE1 ? "1" : "2",
     trs: (folder?.bookmarks || []).map(b => ({
       tit: b.title || b.name || "Saved Search",

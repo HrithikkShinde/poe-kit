@@ -64,7 +64,7 @@ async function checkState() {
   saveBmBtn.disabled = !(currentTradeUrl && appOnline);
 
   if (!appOnline) {
-    statusEl.textContent = "Open Exile Live desktop app first.";
+    statusEl.textContent = "Open POE Kit desktop app first.";
   } else if (!poeSessionId) {
     statusEl.textContent = "Sign in on pathofexile.com in Chrome first.";
   } else {

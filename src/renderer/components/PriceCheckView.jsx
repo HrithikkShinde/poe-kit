@@ -801,7 +801,10 @@ export default function PriceCheckView({
                                 color="primary"
                                 onClick={() =>
                                   window.poeApi
-                                    .travelToHideout(comp.hideoutToken, checkGame)
+                                    .travelToHideout({
+                                      game: checkGame,
+                                      token: comp.hideoutToken,
+                                    })
                                     .then(() => onNotify(`Hideout teleport sent (${comp.seller || "seller"}).`, "success"))
                                     .catch(err => onNotify(err.message || String(err), "error"))
                                 }

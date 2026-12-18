@@ -592,9 +592,14 @@ const registerIpcHandlers = () => {
       }
 
       let enrichedItem = parsedItem;
+      const isTabletOrWaystone = /(tablet|waystone)/i.test(
+        String(parsedItem.itemClass || "")
+      );
       if (
         baseTypeIndexCache[resolvedGame] &&
-        (parsedItem.rarity === "Magic" || parsedItem.rarity === "Normal")
+        (parsedItem.rarity === "Magic" ||
+          parsedItem.rarity === "Normal" ||
+          isTabletOrWaystone)
       ) {
         const canonical = resolveCanonicalBaseType(
           parsedItem.baseType,
