@@ -675,9 +675,10 @@ export const createWsManager = ({
         game: parsed.game,
         league: decodeURIComponent(parsed.league),
         searchId: parsed.searchId,
-        paused: Boolean(item.paused),
+        // Never auto-connect on startup; user selects which searches to start
+        paused: true,
         soundStyle: item.soundStyle || "default",
-        status: item.paused ? "paused" : "off",
+        status: "paused",
         retryCount: 0,
         nextRetryInMs: 0,
         lastCloseCode: null,

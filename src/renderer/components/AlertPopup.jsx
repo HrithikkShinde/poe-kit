@@ -1,23 +1,26 @@
 import React, { useEffect, useState } from "react";
-import {
-  Box,
-  CssBaseline,
-  IconButton,
-  Stack,
-  ThemeProvider,
-  Typography,
-} from "@mui/material";
-import CloseIcon from "@mui/icons-material/Close";
-import HomeIcon from "@mui/icons-material/Home";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import { createGameTheme, getRarityColor } from "../theme.js";
+import { getRarityColor } from "../theme.js";
+import "./alertPopup.css";
+
+const tierCls = tier => {
+  const t = String(tier || "").toUpperCase();
+  if (t.startsWith("P")) return "p";
+  if (t.startsWith("S")) return "s";
+  return "other";
+};
 
 export default function AlertPopup() {
   const [item, setItem] = useState(null);
-  const game = item?.game === "poe1" ? "poe1" : "poe2";
-  const theme = createGameTheme(game);
+  const [currencyMaps, setCurrencyMaps] = useState({ poe1: {}, poe2: {} });
 
   useEffect(() => {
+    Promise.all([
+      window.poeApi.getCurrencies("poe1").catch(() => ({})),
+      window.poeApi.getCurrencies("poe2").catch(() => ({})),
+    ]).then(([c1, c2]) => {
+      setCurrencyMaps({ poe1: c1 || {}, poe2: c2 || {} });
+    });
+
     const unsub = window.poeApi.onAlertPopupShow(nextItem => {
       if (nextItem) setItem(nextItem);
     });
@@ -32,8 +35,30 @@ export default function AlertPopup() {
     return unsub;
   }, []);
 
+  const game = item?.game === "poe1" ? "poe1" : "poe2";
   const rarityColor = getRarityColor(item?.frameType ?? 2);
-  const accent = game === "poe2" ? "#38bdf8" : "#d4a853";
+  const curKey = String(item?.priceCurrency || "").toLowerCase();
+  const curMeta = currencyMaps[game]?.[curKey];
+
+  const enchantMods = Array.isArray(item?.enchantMods) ? item.enchantMods : [];
+  const implicitMods = Array.isArray(item?.implicitMods) ? item.implicitMods : [];
+  const runeMods = Array.isArray(item?.runeMods) ? item.runeMods : [];
+  const fracturedMods = Array.isArray(item?.fracturedMods) ? item.fracturedMods : [];
+  const desecratedMods = Array.isArray(item?.desecratedMods) ? item.desecratedMods : [];
+  const explicitMods = Array.isArray(item?.explicitModsDetailed)
+    ? item.explicitModsDetailed
+    : Array.isArray(item?.mods)
+      ? item.mods.map(t => ({ text: t, tier: null }))
+      : [];
+  const craftedMods = Array.isArray(item?.craftedMods) ? item.craftedMods : [];
+  const combatStats = Array.isArray(item?.combatStats) ? item.combatStats : [];
+
+  const hasTop = enchantMods.length > 0 || implicitMods.length > 0 || runeMods.length > 0;
+  const hasBottom =
+    fracturedMods.length > 0 ||
+    desecratedMods.length > 0 ||
+    explicitMods.length > 0 ||
+    craftedMods.length > 0;
 
   const handleOpenMain = () => {
     window.poeApi.showMainWindow();
@@ -43,9 +68,7 @@ export default function AlertPopup() {
   const handleTravel = e => {
     e.stopPropagation();
     if (!item?.hideoutToken) return;
-    window.poeApi
-      .travelToHideout({ game, token: item.hideoutToken })
-      .catch(() => {});
+    window.poeApi.travelToHideout({ game, token: item.hideoutToken }).catch(() => {});
     window.poeApi.hideAlertPopup();
   };
 
@@ -56,146 +79,136 @@ export default function AlertPopup() {
     window.poeApi.hideAlertPopup();
   };
 
-  const firstMod = Array.isArray(item?.mods) && item.mods.length > 0 ? item.mods[0] : "";
-
   return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <Box
-        onClick={handleOpenMain}
-        sx={{
-          height: "100vh",
-          p: 1.25,
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          bgcolor: "#141318",
-          borderLeft: `4px solid ${accent}`,
-          borderTop: "1px solid rgba(255,255,255,0.08)",
-          borderRight: "1px solid rgba(255,255,255,0.08)",
-          borderBottom: "1px solid rgba(255,255,255,0.08)",
-          cursor: "pointer",
-          overflow: "hidden",
-          userSelect: "none",
-          "&:hover": { bgcolor: "#1a1820" },
-        }}
-      >
-        {/* Top Row: Game badge + Search Name + Close */}
-        <Stack direction="row" justifyContent="space-between" alignItems="center">
-          <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
-            <Typography
-              sx={{
-                fontSize: 10,
-                fontWeight: 800,
-                px: 0.6,
-                py: 0.1,
-                borderRadius: 0.5,
-                bgcolor: game === "poe2" ? "rgba(56,189,248,0.18)" : "rgba(212,168,83,0.18)",
-                color: accent,
-                flexShrink: 0,
-              }}
-            >
-              {game === "poe2" ? "PoE 2" : "PoE 1"}
-            </Typography>
-            <Typography sx={{ fontSize: 11, color: "#9b9488" }} noWrap>
-              {item?.searchName || "Live Search Match"}
-            </Typography>
-          </Stack>
-          <IconButton
-            size="small"
-            onClick={e => {
-              e.stopPropagation();
-              window.poeApi.hideAlertPopup();
-            }}
-            sx={{ p: 0.25, color: "#9b9488" }}
-          >
-            <CloseIcon sx={{ fontSize: 14 }} />
-          </IconButton>
-        </Stack>
+    <div
+      className={`pa-card ${game}`}
+      onClick={handleOpenMain}
+      onMouseEnter={() => window.poeApi.setAlertPopupHover?.(true)}
+      onMouseLeave={() => window.poeApi.setAlertPopupHover?.(false)}
+    >
+      {/* Top Bar */}
+      <div className="pa-top">
+        <div className="pa-top-left">
+          <span className="pa-game">{game === "poe2" ? "PoE 2" : "PoE 1"}</span>
+          <span className="pa-search">{item?.searchName || "Live Search Match"}</span>
+        </div>
+        <button
+          type="button"
+          className="pa-close"
+          onClick={e => {
+            e.stopPropagation();
+            window.poeApi.hideAlertPopup();
+          }}
+          title="Dismiss"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
 
-        {/* Middle Row: Rarity Item Title + Price */}
-        <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-            <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: rarityColor }} noWrap>
-              {item?.itemTitle || "New Listing Found"}
-            </Typography>
-            <Typography sx={{ fontSize: 10.5, color: "#93c5fd" }} noWrap>
-              {firstMod || (item?.seller ? `Seller: ${item.seller}` : "Click to view in POE Kit")}
-            </Typography>
-          </Box>
-          {item?.price && (
-            <Typography
-              sx={{
-                fontSize: 13,
-                fontWeight: 800,
-                color: "#f2d28b",
-                px: 0.85,
-                py: 0.25,
-                borderRadius: 0.75,
-                bgcolor: "rgba(200,170,110,0.16)",
-                border: "1px solid rgba(200,170,110,0.35)",
-                flexShrink: 0,
-              }}
-            >
-              {item.price}
-            </Typography>
+      {/* Item Header + Price */}
+      <div className="pa-head">
+        {item?.icon && <img className="pa-icon" src={item.icon} alt="" />}
+        <div className="pa-head-mid">
+          <div className="pa-title" style={{ color: rarityColor }}>
+            {item?.itemTitle || "New Listing Found"}
+          </div>
+          <div className="pa-sub">
+            {item?.ilvl && <span>iLvl {item.ilvl}</span>}
+            {item?.reqLevel && <span>Req {item.reqLevel}</span>}
+            {item?.corrupted && <span style={{ color: "#f08080" }}>Corrupted</span>}
+            {combatStats.map(st => (
+              <span key={st.label} style={{ color: "#d8d2c6" }}>
+                {st.label} {st.value}
+              </span>
+            ))}
+          </div>
+        </div>
+        {item?.price && (
+          <div className="pa-price">
+            <span>{item.priceAmount ?? item.price}</span>
+            {curMeta?.image ? (
+              <img src={curMeta.image} alt={curMeta.text || curKey} title={curMeta.text || curKey} />
+            ) : (
+              <span>{item.priceCurrency || ""}</span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Full Mod Breakdown */}
+      <div className="pa-mods">
+        {hasTop || hasBottom ? (
+          <>
+            {enchantMods.map((m, i) => (
+              <div key={`en-${i}`} className="pa-mod-line enchant">{m}</div>
+            ))}
+            {implicitMods.map((m, i) => (
+              <div key={`im-${i}`} className="pa-mod-line implicit">{m}</div>
+            ))}
+            {runeMods.map((m, i) => (
+              <div key={`rn-${i}`} className="pa-mod-line rune">{m} (rune)</div>
+            ))}
+            {hasTop && hasBottom && <div className="pa-mod-sep" />}
+            {fracturedMods.map((m, i) => (
+              <div key={`fr-${i}`} className="pa-mod-line fractured">{m}</div>
+            ))}
+            {desecratedMods.map((m, i) => (
+              <div key={`ds-${i}`} className="pa-mod-line desecrated">{m}</div>
+            ))}
+            {explicitMods.map((m, i) => (
+              <div key={`ex-${i}`} className="pa-mod-line">
+                {m.tier && <span className={`pa-tier ${tierCls(m.tier)}`}>{m.tier}</span>}
+                <span>{m.text}</span>
+              </div>
+            ))}
+            {craftedMods.map((m, i) => (
+              <div key={`cr-${i}`} className="pa-mod-line crafted">{m}</div>
+            ))}
+            {(item?.emptyPrefixes > 0 || item?.emptySuffixes > 0 || item?.totalEleRes > 0) && (
+              <div className="pa-summary">
+                {item.emptyPrefixes > 0 && (
+                  <span className="pa-chip open">{item.emptyPrefixes} Open P</span>
+                )}
+                {item.emptySuffixes > 0 && (
+                  <span className="pa-chip open">{item.emptySuffixes} Open S</span>
+                )}
+                {item.totalEleRes > 0 && (
+                  <span className="pa-chip res">+{item.totalEleRes}% Ele Res</span>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="pa-empty-mods">No modifier details returned</div>
+        )}
+      </div>
+
+      {/* Footer: Seller / Gold Fee + Quick Actions */}
+      <div className="pa-foot">
+        <span className="pa-seller">
+          {[
+            item?.seller || null,
+            item?.goldFee ? `Fee ${item.goldFee.toLocaleString()}g` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Click card to open POE Kit"}
+        </span>
+        <div className="pa-actions">
+          {item?.whisperMessage && (
+            <button type="button" className="pa-btn" onClick={handleCopy}>
+              Whisper
+            </button>
           )}
-        </Stack>
-
-        {/* Bottom Row: Seller / Gold fee + Quick Actions */}
-        <Stack direction="row" justifyContent="space-between" alignItems="center">
-          <Typography sx={{ fontSize: 10, color: "#9b9488" }} noWrap>
-            {[
-              item?.seller || null,
-              item?.goldFee ? `Fee: ${item.goldFee.toLocaleString()}g` : null,
-            ]
-              .filter(Boolean)
-              .join(" • ") || "Click card to open POE Kit"}
-          </Typography>
-          <Stack direction="row" spacing={0.5}>
-            {item?.hideoutToken && (
-              <Box
-                onClick={handleTravel}
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 0.35,
-                  px: 0.75,
-                  py: 0.2,
-                  borderRadius: 0.6,
-                  fontSize: 10.5,
-                  fontWeight: 700,
-                  bgcolor: accent,
-                  color: "#0b0f17",
-                  "&:hover": { opacity: 0.9 },
-                }}
-              >
-                <HomeIcon sx={{ fontSize: 12 }} />
-                <span>Hideout</span>
-              </Box>
-            )}
-            {item?.whisperMessage && (
-              <Box
-                onClick={handleCopy}
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 0.3,
-                  px: 0.65,
-                  py: 0.2,
-                  borderRadius: 0.6,
-                  fontSize: 10.5,
-                  bgcolor: "rgba(255,255,255,0.08)",
-                  color: "#e5dfd3",
-                }}
-              >
-                <ContentCopyIcon sx={{ fontSize: 11 }} />
-                <span>Whisper</span>
-              </Box>
-            )}
-          </Stack>
-        </Stack>
-      </Box>
-    </ThemeProvider>
+          {item?.hideoutToken && (
+            <button type="button" className="pa-btn primary" onClick={handleTravel}>
+              Hideout
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

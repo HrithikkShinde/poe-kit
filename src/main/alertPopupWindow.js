@@ -1,15 +1,16 @@
 import { BrowserWindow, screen } from "electron";
 import { IPC_CHANNELS } from "../shared/constants.js";
 
-const ALERT_WIDTH = 368;
-const ALERT_HEIGHT = 116;
-const AUTO_HIDE_MS = 8500;
+const ALERT_WIDTH = 396;
+const ALERT_HEIGHT = 278;
+const AUTO_HIDE_MS = 10000;
 
 export const createAlertPopupController = ({ preloadPath, rendererHtmlPath }) => {
   let alertWin = null;
   let rendererReady = false;
   let pendingItem = null;
   let hideTimer = null;
+  let isHovered = false;
 
   const positionBottomRight = win => {
     const primary = screen.getPrimaryDisplay();
@@ -34,7 +35,7 @@ export const createAlertPopupController = ({ preloadPath, rendererHtmlPath }) =>
       focusable: false,
       show: false,
       alwaysOnTop: true,
-      backgroundColor: "#141318",
+      backgroundColor: "#111014",
       webPreferences: {
         preload: preloadPath,
         nodeIntegration: false,
@@ -61,13 +62,30 @@ export const createAlertPopupController = ({ preloadPath, rendererHtmlPath }) =>
     return alertWin;
   };
 
+  const clearAutoHide = () => {
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  };
+
   const scheduleAutoHide = () => {
-    if (hideTimer) clearTimeout(hideTimer);
+    clearAutoHide();
+    if (isHovered) return;
     hideTimer = setTimeout(() => {
-      if (alertWin && !alertWin.isDestroyed()) {
+      if (!isHovered && alertWin && !alertWin.isDestroyed()) {
         alertWin.hide();
       }
     }, AUTO_HIDE_MS);
+  };
+
+  const setHovered = hovered => {
+    isHovered = Boolean(hovered);
+    if (isHovered) {
+      clearAutoHide();
+    } else if (alertWin && !alertWin.isDestroyed() && alertWin.isVisible()) {
+      scheduleAutoHide();
+    }
   };
 
   const showAlert = item => {
@@ -93,20 +111,16 @@ export const createAlertPopupController = ({ preloadPath, rendererHtmlPath }) =>
   };
 
   const hide = () => {
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-      hideTimer = null;
-    }
+    isHovered = false;
+    clearAutoHide();
     if (alertWin && !alertWin.isDestroyed()) {
       alertWin.hide();
     }
   };
 
   const destroy = () => {
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-      hideTimer = null;
-    }
+    isHovered = false;
+    clearAutoHide();
     if (alertWin && !alertWin.isDestroyed()) {
       alertWin.destroy();
       alertWin = null;
@@ -114,5 +128,5 @@ export const createAlertPopupController = ({ preloadPath, rendererHtmlPath }) =>
     }
   };
 
-  return { ensureWindow, showAlert, markReady, hide, destroy };
+  return { ensureWindow, showAlert, markReady, setHovered, hide, destroy };
 };

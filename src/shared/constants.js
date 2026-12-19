@@ -103,6 +103,7 @@ export const IPC_CHANNELS = {
   OVERLAY_READY: "overlay:ready",
   ALERT_POPUP_READY: "alertPopup:ready",
   ALERT_POPUP_HIDE: "alertPopup:hide",
+  ALERT_POPUP_HOVER: "alertPopup:hover",
   WINDOW_SHOW_MAIN: "window:showMain",
   UPDATE_CHECK: "update:check",
   UPDATE_DOWNLOAD: "update:download",

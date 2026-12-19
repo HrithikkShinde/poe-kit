@@ -94,6 +94,9 @@ describe("wsManager", () => {
     });
 
     manager.loadFromStore();
+    expect(manager.getPublicSockets()[0].paused).toBe(true);
+    expect(manager.getPublicSockets()[0].status).toBe("paused");
+    manager.togglePause("s1");
     await manager.connect("s1");
 
     expect(createdSockets).toHaveLength(1);
@@ -158,6 +161,9 @@ describe("wsManager", () => {
     });
 
     manager.loadFromStore();
+    expect(manager.getPublicSockets()[0].paused).toBe(true);
+    expect(manager.getPublicSockets()[0].status).toBe("paused");
+    manager.togglePause("s1");
     await manager.connect("s1");
 
     // Clean close without error must not throw
@@ -228,6 +234,9 @@ describe("wsManager", () => {
     });
 
     manager.loadFromStore();
+    expect(manager.getPublicSockets()[0].paused).toBe(true);
+    expect(manager.getPublicSockets()[0].status).toBe("paused");
+    manager.togglePause("s1");
     await manager.connect("s1");
 
     // Simulate GGG dropping socket with code 1008 and reason
@@ -308,6 +317,9 @@ describe("wsManager", () => {
     });
 
     manager.loadFromStore();
+    expect(manager.getPublicSockets()[0].paused).toBe(true);
+    expect(manager.getPublicSockets()[0].status).toBe("paused");
+    manager.togglePause("s1");
     await manager.connect("s1");
 
     expect(resolveSearchId).toHaveBeenCalledWith(
@@ -395,6 +407,7 @@ describe("wsManager", () => {
     manager.renameSearch("s1", "Renamed Search");
     expect(manager.getPublicSockets()[0].name).toBe("Renamed Search");
 
+    manager.togglePause("s1");
     await manager.connect("s1");
     createdSockets[0].emit("message", JSON.stringify({ new: ["id1"] }));
     await new Promise(r => setTimeout(r, 15));
@@ -445,6 +458,9 @@ describe("wsManager", () => {
     });
 
     manager.loadFromStore();
+    expect(manager.getPublicSockets()[0].paused).toBe(true);
+    expect(manager.getPublicSockets()[0].status).toBe("paused");
+    manager.togglePause("s1");
     await manager.connect("s1");
     createdSockets[0].readyState = FakeWebSocket.OPEN;
     createdSockets[0].emit("open");

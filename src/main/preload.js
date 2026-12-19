@@ -85,6 +85,8 @@ contextBridge.exposeInMainWorld("poeApi", {
   overlayReady: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_READY),
   alertPopupReady: () => ipcRenderer.invoke(IPC_CHANNELS.ALERT_POPUP_READY),
   hideAlertPopup: () => ipcRenderer.invoke(IPC_CHANNELS.ALERT_POPUP_HIDE),
+  setAlertPopupHover: hovered =>
+    ipcRenderer.invoke(IPC_CHANNELS.ALERT_POPUP_HOVER, Boolean(hovered)),
   showMainWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SHOW_MAIN),
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_DOWNLOAD),

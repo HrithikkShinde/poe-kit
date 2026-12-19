@@ -561,6 +561,11 @@ const registerIpcHandlers = () => {
     return true;
   });
 
+  ipcMain.handle(IPC_CHANNELS.ALERT_POPUP_HOVER, (_event, hovered) => {
+    alertPopupController?.setHovered(Boolean(hovered));
+    return true;
+  });
+
   ipcMain.handle(IPC_CHANNELS.WINDOW_SHOW_MAIN, () => {
     showMainWindow();
     return true;
@@ -1366,9 +1371,8 @@ if (!gotLock) {
       // Ignore if hotkey is claimed by another app
     }
 
-    if (store.get(STORE_KEYS.POE_SESSION_ID)) {
-      wsManager.reconnectAll();
-    }
+    // Searches stay paused on startup until the user clicks Play on the ones they want
+    // (wsManager.loadFromStore() loads all saved searches in paused state)
   });
 
   app.on("before-quit", () => {
