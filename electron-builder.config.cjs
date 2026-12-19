@@ -7,6 +7,7 @@ const config = {
       provider: "github",
       owner: "HrithikkShinde",
       repo: "poe-kit",
+      releaseType: "release",
     },
   ],
   files: [
