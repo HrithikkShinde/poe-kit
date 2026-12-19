@@ -5,9 +5,12 @@ import {
   dialog,
   globalShortcut,
   ipcMain,
+  Menu,
+  nativeImage,
   Notification,
   session,
   shell,
+  Tray,
 } from "electron";
 import fs from "fs";
 import path from "path";
@@ -24,6 +27,8 @@ import { createCurrencyRateService } from "./currencyRates.js";
 import { detectRunningPoeGame } from "./gameDetector.js";
 import { createWin32Bridge, resolveWin32HelperPath } from "./win32Bridge.js";
 import { createOverlayController } from "./overlayWindow.js";
+import { createAlertPopupController } from "./alertPopupWindow.js";
+import { createTrayIconPngBuffer } from "./trayIcon.js";
 import { createUpdateService } from "./autoUpdater.js";
 import {
   itemFromLiveListing,
@@ -74,6 +79,10 @@ let wsManager = null;
 let localBridge = null;
 let win32Bridge = null;
 let overlayController = null;
+let alertPopupController = null;
+let tray = null;
+let trayIconImage = null;
+let isQuitting = false;
 let updateService = null;
 let syncGameHotkeys = null;
 const registeredChatKeys = new Set();
@@ -543,6 +552,20 @@ const registerIpcHandlers = () => {
     overlayController ? overlayController.markRendererReady() : null
   );
 
+  ipcMain.handle(IPC_CHANNELS.ALERT_POPUP_READY, () =>
+    alertPopupController ? alertPopupController.markReady() : null
+  );
+
+  ipcMain.handle(IPC_CHANNELS.ALERT_POPUP_HIDE, () => {
+    alertPopupController?.hide();
+    return true;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WINDOW_SHOW_MAIN, () => {
+    showMainWindow();
+    return true;
+  });
+
   ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, () =>
     updateService ? updateService.checkForUpdates() : null
   );
@@ -930,19 +953,83 @@ const registerIpcHandlers = () => {
   });
 };
 
+const getTrayIcon = () => {
+  if (!trayIconImage) {
+    trayIconImage = nativeImage.createFromBuffer(createTrayIconPngBuffer(32));
+  }
+  return trayIconImage;
+};
+
+const showMainWindow = () => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
+const setupTray = () => {
+  if (tray) return tray;
+  tray = new Tray(getTrayIcon());
+  tray.setToolTip("POE Kit — PoE 1 & PoE 2");
+
+  const contextMenu = Menu.buildFromTemplate([
+    { label: "Show POE Kit", click: () => showMainWindow() },
+    {
+      label: "Check for Updates",
+      click: () => {
+        showMainWindow();
+        updateService?.checkForUpdates().catch(() => {});
+      },
+    },
+    { type: "separator" },
+    {
+      label: "Quit POE Kit",
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+
+  tray.setContextMenu(contextMenu);
+  tray.on("click", () => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.hide();
+    } else {
+      showMainWindow();
+    }
+  });
+  tray.on("double-click", () => showMainWindow());
+  return tray;
+};
+
 const createMainWindow = () => {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 820,
     minWidth: 920,
     minHeight: 620,
+    show: false,
+    backgroundColor: "#0a0e15",
+    icon: getTrayIcon(),
     title: "POE Kit (PoE 1 & PoE 2)",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
       webviewTag: false,
+      backgroundThrottling: false,
     },
+  });
+
+  mainWindow.once("ready-to-show", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
   });
 
   if (process.env.NODE_ENV === "development") {
@@ -953,13 +1040,22 @@ const createMainWindow = () => {
     mainWindow.loadFile(path.join(__dirname, "../dist-renderer/index.html"));
   }
 
+  // Minimize to System Tray (right side of taskbar) so app stays warm & off taskbar
+  mainWindow.on("minimize", event => {
+    event.preventDefault();
+    mainWindow.hide();
+  });
+
+  // Closing the window hides to System Tray unless explicitly quitting from Tray menu
+  mainWindow.on("close", event => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+
   mainWindow.on("closed", () => {
     mainWindow = null;
-    overlayController?.destroy();
-    win32Bridge?.stop();
-    if (process.platform !== "darwin") {
-      app.quit();
-    }
   });
 };
 
@@ -968,13 +1064,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    } else {
-      createMainWindow();
-    }
+    showMainWindow();
   });
 
   app.whenReady().then(() => {
@@ -1011,8 +1101,12 @@ if (!gotLock) {
         sendToRenderer(IPC_CHANNELS.EVENT_SOCKET_STATE, payload),
       onResultsUpdate: results =>
         sendToRenderer(IPC_CHANNELS.EVENT_RESULTS_UPDATE, results),
-      onNewListing: item =>
-        sendToRenderer(IPC_CHANNELS.EVENT_NEW_LISTING, item),
+      onNewListing: item => {
+        sendToRenderer(IPC_CHANNELS.EVENT_NEW_LISTING, item);
+        if (store.get(STORE_KEYS.IN_APP_NOTIFICATIONS, true)) {
+          alertPopupController?.showAlert(item);
+        }
+      },
       onDiagnosticLog: entry =>
         sendToRenderer(IPC_CHANNELS.EVENT_DIAGNOSTIC_LOG, entry),
       onError: message => sendToRenderer(IPC_CHANNELS.EVENT_ERROR, message),
@@ -1024,24 +1118,32 @@ if (!gotLock) {
 
     wsManager.loadFromStore();
 
-    // Auto-configure Google Drive sync folder if it exists and none is set yet
-    if (!store.get(STORE_KEYS.DATA_SYNC_DIR, "") && fs.existsSync("G:\\My Drive")) {
-      store.set(STORE_KEYS.DATA_SYNC_DIR, DEFAULT_DRIVE_SYNC_DIR);
-    }
-
-    const syncDir = store.get(STORE_KEYS.DATA_SYNC_DIR, "");
-    if (syncDir) {
-      const existingData = loadPortableData(syncDir);
-      if (existingData) {
-        applyPortableData(existingData);
-      } else {
-        syncPortableDataToFolder();
-      }
-    }
-
     injectCookiesIntoAuthPartition();
     registerIpcHandlers();
     createMainWindow();
+    setupTray();
+
+    // Defer Google Drive sync check so slow/waking G:\My Drive never stalls startup
+    setImmediate(() => {
+      if (!store.get(STORE_KEYS.DATA_SYNC_DIR, "") && fs.existsSync("G:\\My Drive")) {
+        store.set(STORE_KEYS.DATA_SYNC_DIR, DEFAULT_DRIVE_SYNC_DIR);
+      }
+      const syncDir = store.get(STORE_KEYS.DATA_SYNC_DIR, "");
+      if (syncDir) {
+        const existingData = loadPortableData(syncDir);
+        if (existingData) {
+          applyPortableData(existingData);
+          sendToRenderer(IPC_CHANNELS.EVENT_DATA_SYNCED, {
+            sockets: wsManager.getPublicSockets(),
+            bookmarkFolders: store.get(STORE_KEYS.BOOKMARK_FOLDERS, []),
+            ignoredSellers: store.get(STORE_KEYS.IGNORED_SELLERS, []),
+            settings: getSettingsSnapshot(),
+          });
+        } else {
+          syncPortableDataToFolder();
+        }
+      }
+    });
 
     localBridge = createLocalBridge({
       onSyncSession: ({ poeSessionId, cfClearance, userAgent }) => {
@@ -1113,12 +1215,19 @@ if (!gotLock) {
       mainWindow.setAlwaysOnTop(true, "floating");
     }
 
-    // Pre-create & pre-warm frameless floating Ctrl+D overlay controller
+    // Create controllers; defer pre-warming hidden overlay/alert renderers by 2s so startup is instant
     overlayController = createOverlayController({
       preloadPath: path.join(__dirname, "preload.cjs"),
       rendererHtmlPath: path.join(__dirname, "../dist-renderer/index.html"),
     });
-    overlayController.ensureWindow();
+    alertPopupController = createAlertPopupController({
+      preloadPath: path.join(__dirname, "preload.cjs"),
+      rendererHtmlPath: path.join(__dirname, "../dist-renderer/index.html"),
+    });
+    setTimeout(() => {
+      overlayController?.ensureWindow();
+      alertPopupController?.ensureWindow();
+    }, 2000);
 
     // Auto-update service (GitHub Releases + electron-updater)
     updateService = createUpdateService({
@@ -1263,17 +1372,21 @@ if (!gotLock) {
   });
 
   app.on("before-quit", () => {
+    isQuitting = true;
     globalShortcut.unregisterAll();
     win32Bridge?.stop();
     overlayController?.destroy();
+    alertPopupController?.destroy();
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
     if (localBridge) {
       localBridge.stop();
     }
   });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") {
-      app.quit();
-    }
+    // Stay alive in System Tray until user selects "Quit POE Kit"
   });
 }

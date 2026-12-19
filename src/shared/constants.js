@@ -101,6 +101,9 @@ export const IPC_CHANNELS = {
   PRICE_CHECK_CLIPBOARD: "priceCheck:clipboard",
   OVERLAY_HIDE: "overlay:hide",
   OVERLAY_READY: "overlay:ready",
+  ALERT_POPUP_READY: "alertPopup:ready",
+  ALERT_POPUP_HIDE: "alertPopup:hide",
+  WINDOW_SHOW_MAIN: "window:showMain",
   UPDATE_CHECK: "update:check",
   UPDATE_DOWNLOAD: "update:download",
   UPDATE_INSTALL: "update:install",
@@ -114,6 +117,7 @@ export const IPC_CHANNELS = {
   EVENT_AUTH_UPDATED: "event:authUpdated",
   EVENT_DATA_SYNCED: "event:dataSynced",
   EVENT_PRICE_CHECK_TRIGGERED: "event:priceCheckTriggered",
+  EVENT_ALERT_POPUP_SHOW: "event:alertPopupShow",
   EVENT_UPDATE_STATUS: "event:updateStatus",
 };
 

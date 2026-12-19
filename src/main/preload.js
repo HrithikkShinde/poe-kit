@@ -83,6 +83,9 @@ contextBridge.exposeInMainWorld("poeApi", {
     ipcRenderer.invoke(IPC_CHANNELS.PRICE_CHECK_CLIPBOARD),
   hideOverlay: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_HIDE),
   overlayReady: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_READY),
+  alertPopupReady: () => ipcRenderer.invoke(IPC_CHANNELS.ALERT_POPUP_READY),
+  hideAlertPopup: () => ipcRenderer.invoke(IPC_CHANNELS.ALERT_POPUP_HIDE),
+  showMainWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SHOW_MAIN),
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_DOWNLOAD),
   installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_INSTALL),
@@ -97,5 +100,6 @@ contextBridge.exposeInMainWorld("poeApi", {
   onDataSynced: cb => subscribe(IPC_CHANNELS.EVENT_DATA_SYNCED, cb),
   onPriceCheckTriggered: cb =>
     subscribe(IPC_CHANNELS.EVENT_PRICE_CHECK_TRIGGERED, cb),
+  onAlertPopupShow: cb => subscribe(IPC_CHANNELS.EVENT_ALERT_POPUP_SHOW, cb),
   onUpdateStatus: cb => subscribe(IPC_CHANNELS.EVENT_UPDATE_STATUS, cb),
 });
