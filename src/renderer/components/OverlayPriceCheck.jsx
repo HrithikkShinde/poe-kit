@@ -196,6 +196,7 @@ export default function OverlayPriceCheck() {
         const initialOpts = buildDefaultSearchOptions(prep.parsedItem, resolvedGame);
         const initialFilters = (prep.matchedStats || []).map(m => ({
           ...m,
+          isHidden: !m.enabled && (m.weight || 0) < 65,
           min:
             Number.isFinite(m.value) && m.value > 0
               ? Math.max(1, Math.floor(m.value * 0.9))
@@ -335,7 +336,7 @@ export default function OverlayPriceCheck() {
     () =>
       filters
         .map((f, idx) => ({ ...f, _idx: idx }))
-        .filter(f => f.enabled || (f.weight || 0) >= 65),
+        .filter(f => !f.isHidden),
     [filters]
   );
 
@@ -343,7 +344,7 @@ export default function OverlayPriceCheck() {
     () =>
       filters
         .map((f, idx) => ({ ...f, _idx: idx }))
-        .filter(f => !f.enabled && (f.weight || 0) < 65),
+        .filter(f => f.isHidden),
     [filters]
   );
 
