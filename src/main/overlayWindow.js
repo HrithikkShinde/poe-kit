@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from "electron";
+import { BrowserWindow, globalShortcut, screen } from "electron";
 import { IPC_CHANNELS } from "../shared/constants.js";
 
 const OVERLAY_WIDTH = 475;
@@ -8,6 +8,19 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
   let overlayWin = null;
   let rendererReady = false;
   let pendingPayload = null;
+
+  const escapeShortcutRegistered = () => globalShortcut.isRegistered("Escape");
+
+  const registerEscapeShortcut = () => {
+    if (escapeShortcutRegistered()) return;
+    globalShortcut.register("Escape", () => hide());
+  };
+
+  const unregisterEscapeShortcut = () => {
+    if (escapeShortcutRegistered()) {
+      globalShortcut.unregister("Escape");
+    }
+  };
 
   const ensureWindow = () => {
     if (overlayWin && !overlayWin.isDestroyed()) return overlayWin;
@@ -32,12 +45,14 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     overlayWin.setAlwaysOnTop(true, "screen-saver");
 
     overlayWin.on("blur", () => {
+      unregisterEscapeShortcut();
       if (overlayWin && !overlayWin.isDestroyed()) {
         overlayWin.hide();
       }
     });
 
     overlayWin.on("closed", () => {
+      unregisterEscapeShortcut();
       overlayWin = null;
       rendererReady = false;
     });
@@ -78,6 +93,7 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     win.setAlwaysOnTop(true, "screen-saver");
     win.show();
     win.focus();
+    registerEscapeShortcut();
 
     if (rendererReady) {
       win.webContents.send(IPC_CHANNELS.EVENT_PRICE_CHECK_TRIGGERED, payload);
@@ -94,12 +110,14 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
   };
 
   const hide = () => {
+    unregisterEscapeShortcut();
     if (overlayWin && !overlayWin.isDestroyed()) {
       overlayWin.hide();
     }
   };
 
   const destroy = () => {
+    unregisterEscapeShortcut();
     if (overlayWin && !overlayWin.isDestroyed()) {
       overlayWin.destroy();
       overlayWin = null;

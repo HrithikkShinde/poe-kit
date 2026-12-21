@@ -1,0 +1,139 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const { browserWindowCalls, screenMock, globalShortcutMock } = vi.hoisted(() => ({
+  browserWindowCalls: [],
+  screenMock: {
+    getCursorScreenPoint: () => ({ x: 100, y: 100 }),
+    getDisplayNearestPoint: () => ({
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+    }),
+  },
+  globalShortcutMock: {
+    registered: new Set(),
+    register: vi.fn((accelerator, fn) => {
+      globalShortcutMock.registered.add(accelerator);
+      globalShortcutMock.callback = fn;
+      return true;
+    }),
+    unregister: vi.fn((accelerator) => {
+      const had = globalShortcutMock.registered.has(accelerator);
+      globalShortcutMock.registered.delete(accelerator);
+      if (had) globalShortcutMock.callback = undefined;
+      return had;
+    }),
+    isRegistered: vi.fn((accelerator) =>
+      globalShortcutMock.registered.has(accelerator)
+    ),
+  },
+}));
+
+vi.mock("electron", () => {
+  class BrowserWindow {
+    constructor(options) {
+      this.options = options;
+      this.handlers = {};
+      this.webContents = { send: vi.fn() };
+      this.hide = vi.fn();
+      this.destroy = vi.fn();
+      this.show = vi.fn();
+      this.focus = vi.fn();
+      this.setAlwaysOnTop = vi.fn();
+      this.setBounds = vi.fn();
+      this.loadURL = vi.fn();
+      this.loadFile = vi.fn();
+      this.destroyed = false;
+      browserWindowCalls.push(this);
+    }
+    isDestroyed() {
+      return this.destroyed;
+    }
+    on(event, cb) {
+      this.handlers[event] = cb;
+    }
+  }
+  return { BrowserWindow, globalShortcut: globalShortcutMock, screen: screenMock };
+});
+
+const { createOverlayController } = await import("../src/main/overlayWindow.js");
+
+describe("createOverlayController Escape shortcut", () => {
+  beforeEach(() => {
+    browserWindowCalls.length = 0;
+    globalShortcutMock.registered.clear();
+    globalShortcutMock.callback = undefined;
+    globalShortcutMock.register.mockClear();
+    globalShortcutMock.unregister.mockClear();
+  });
+
+  it("registers Escape when the overlay is shown", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 1 });
+    expect(globalShortcutMock.register).toHaveBeenCalledWith("Escape", expect.any(Function));
+    expect(globalShortcutMock.registered.has("Escape")).toBe(true);
+  });
+
+  it("does not re-register Escape on repeated shows", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 2 });
+    controller.showAtCursor({ id: 3 });
+    expect(globalShortcutMock.register).toHaveBeenCalledTimes(1);
+  });
+
+  it("unregisters Escape on hide()", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 4 });
+    controller.hide();
+    expect(globalShortcutMock.unregister).toHaveBeenCalledWith("Escape");
+    expect(globalShortcutMock.registered.has("Escape")).toBe(false);
+  });
+
+  it("unregisters Escape when the window blurs", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 5 });
+    browserWindowCalls[0].handlers.blur();
+    expect(globalShortcutMock.registered.has("Escape")).toBe(false);
+  });
+
+  it("unregisters Escape when the window is closed", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 6 });
+    browserWindowCalls[0].handlers.closed();
+    expect(globalShortcutMock.registered.has("Escape")).toBe(false);
+  });
+
+  it("unregisters Escape on destroy()", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 7 });
+    controller.destroy();
+    expect(globalShortcutMock.registered.has("Escape")).toBe(false);
+  });
+
+  it("Escape callback hides the overlay", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 8 });
+    globalShortcutMock.callback();
+    expect(browserWindowCalls[0].hide).toHaveBeenCalled();
+    expect(globalShortcutMock.registered.has("Escape")).toBe(false);
+  });
+});
