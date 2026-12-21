@@ -88,6 +88,27 @@ let syncGameHotkeys = null;
 const registeredChatKeys = new Set();
 const currencyRateService = createCurrencyRateService();
 const statIndexCache = {};
+
+const MAX_USED_SNIPE_IDS = 100;
+const usedSnipeIds = new Set();
+
+/**
+ * Pick the first listing whose hideout token is fresh and not already sniped.
+ * Skips items already in usedSnipeIds and items past hideoutTokenExpiresAt.
+ * Exported for unit tests.
+ */
+export const findSnipeCandidate = (results, used = usedSnipeIds, now = Date.now()) => {
+  const list = Array.isArray(results) ? results : [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const token = item.hideoutToken || item.whisperToken;
+    if (!token) continue;
+    if (used.has(token)) continue;
+    if (item.hideoutTokenExpiresAt && now >= item.hideoutTokenExpiresAt) continue;
+    return item;
+  }
+  return null;
+};
 const baseTypeIndexCache = {};
 
 const sendToRenderer = (channel, payload) => {
@@ -1344,22 +1365,31 @@ if (!gotLock) {
       win32Bridge.start();
     }
 
-    // Global hotkey: Ctrl+Shift+Space snipes the newest live hit immediately
+    // Global hotkey: Ctrl+Shift+Space snipes the newest unused, fresh live hit
     try {
       globalShortcut.register("CommandOrControl+Shift+Space", () => {
-        const latest = store.get(STORE_KEYS.RESULTS, [])[0];
-        if (!latest) return;
-        if (latest.hideoutToken) {
-          poeApi
-            .sendTradeToken(latest.game, latest.hideoutToken)
-            .catch(err => sendToRenderer(IPC_CHANNELS.EVENT_ERROR, err.message));
-        } else if (latest.whisperToken) {
-          poeApi
-            .sendTradeToken(latest.game, latest.whisperToken)
-            .catch(err => sendToRenderer(IPC_CHANNELS.EVENT_ERROR, err.message));
-        } else if (latest.whisperMessage) {
-          clipboard.writeText(latest.whisperMessage);
+        const results = store.get(STORE_KEYS.RESULTS, []);
+        if (!Array.isArray(results) || results.length === 0) return;
+        const candidate = findSnipeCandidate(results, usedSnipeIds);
+        if (!candidate) {
+          const fallback = results.find(r => r && typeof r.whisperMessage === "string" && r.whisperMessage.trim());
+          if (fallback) clipboard.writeText(fallback.whisperMessage);
+          return;
         }
+        const token = candidate.hideoutToken || candidate.whisperToken;
+        usedSnipeIds.add(token);
+        // Keep the used-token set bounded (oldest entries evicted first)
+        if (usedSnipeIds.size > MAX_USED_SNIPE_IDS) {
+          for (const oldToken of usedSnipeIds) {
+            usedSnipeIds.delete(oldToken);
+            if (usedSnipeIds.size <= MAX_USED_SNIPE_IDS) break;
+          }
+        }
+        poeApi.sendTradeToken(candidate.game, token).catch(err => {
+          // Transient failure: allow the same listing to be sniped again
+          usedSnipeIds.delete(token);
+          sendToRenderer(IPC_CHANNELS.EVENT_ERROR, err.message);
+        });
       });
       // Fallback hotkey: Ctrl+Shift+D opens floating overlay from existing clipboard
       globalShortcut.register("CommandOrControl+Shift+D", () => {
