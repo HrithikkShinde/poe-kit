@@ -11,6 +11,8 @@ const tierCls = tier => {
 
 export default function AlertPopup() {
   const [item, setItem] = useState(null);
+  const [travelError, setTravelError] = useState(null);
+  const [traveling, setTraveling] = useState(false);
   const [currencyMaps, setCurrencyMaps] = useState({ poe1: {}, poe2: {} });
 
   useEffect(() => {
@@ -22,7 +24,10 @@ export default function AlertPopup() {
     });
 
     const unsub = window.poeApi.onAlertPopupShow(nextItem => {
-      if (nextItem) setItem(nextItem);
+      if (nextItem) {
+        setTravelError(null);
+        setItem(nextItem);
+      }
     });
     if (typeof window.poeApi.alertPopupReady === "function") {
       window.poeApi
@@ -65,11 +70,19 @@ export default function AlertPopup() {
     window.poeApi.hideAlertPopup();
   };
 
-  const handleTravel = e => {
+  const handleTravel = async e => {
     e.stopPropagation();
     if (!item?.hideoutToken) return;
-    window.poeApi.travelToHideout({ game, token: item.hideoutToken }).catch(() => {});
-    window.poeApi.hideAlertPopup();
+    setTraveling(true);
+    setTravelError(null);
+    try {
+      await window.poeApi.travelToHideout({ game, token: item.hideoutToken });
+      window.poeApi.hideAlertPopup();
+    } catch {
+      setTravelError("Could not travel to hideout. Try again.");
+    } finally {
+      setTraveling(false);
+    }
   };
 
   const handleCopy = e => {
@@ -197,13 +210,14 @@ export default function AlertPopup() {
             .join(" · ") || "Click card to open POE Kit"}
         </span>
         <div className="pa-actions">
+          {travelError && <span className="pa-error">{travelError}</span>}
           {item?.whisperMessage && (
             <button type="button" className="pa-btn" onClick={handleCopy}>
               Whisper
             </button>
           )}
           {item?.hideoutToken && (
-            <button type="button" className="pa-btn primary" onClick={handleTravel}>
+            <button type="button" className="pa-btn primary" onClick={handleTravel} disabled={traveling}>
               Hideout
             </button>
           )}

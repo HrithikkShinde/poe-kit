@@ -32,7 +32,7 @@ export const createAlertPopupController = ({ preloadPath, rendererHtmlPath }) =>
       minimizable: false,
       maximizable: false,
       skipTaskbar: true,
-      focusable: false,
+      focusable: true,
       show: false,
       alwaysOnTop: true,
       backgroundColor: "#111014",
