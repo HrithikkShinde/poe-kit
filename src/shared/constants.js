@@ -101,6 +101,7 @@ export const IPC_CHANNELS = {
   PRICE_CHECK_CLIPBOARD: "priceCheck:clipboard",
   OVERLAY_HIDE: "overlay:hide",
   OVERLAY_READY: "overlay:ready",
+  OVERLAY_SET_COMPARE_COUNT: "overlay:setCompareCount",
   ALERT_POPUP_READY: "alertPopup:ready",
   ALERT_POPUP_HIDE: "alertPopup:hide",
   ALERT_POPUP_HOVER: "alertPopup:hover",

@@ -173,4 +173,25 @@ describe("createOverlayController Escape shortcut", () => {
       screenMock.getDisplayNearestPoint = originalGetDisplay;
     }
   });
+
+  it("widens overlay window when compare cards open and shrinks back when closed", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    controller.showAtCursor({ id: 11 }, { x: 500, y: 500 });
+
+    const widened1 = controller.setCompareCount(1);
+    expect(widened1.width).toBeGreaterThan(475);
+    expect(widened1.width).toBeLessThanOrEqual(1920 - 24);
+    expect(widened1.x).toBeGreaterThanOrEqual(0);
+
+    const widened2 = controller.setCompareCount(2);
+    expect(widened2.width).toBeGreaterThan(widened1.width);
+    expect(widened2.width).toBeLessThanOrEqual(1920 - 24);
+
+    const shrunk = controller.setCompareCount(0);
+    expect(shrunk.width).toBe(475);
+    expect(shrunk.x).toBe(Math.round((1920 - 475) / 2));
+  });
 });

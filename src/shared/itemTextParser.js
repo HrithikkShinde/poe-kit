@@ -42,7 +42,7 @@ export const detectGameFromItemText = rawText => {
   if (
     /^Spirit:\s*\d+/m.test(rawText) ||
     /^Charm Slots:\s*\d+/m.test(rawText) ||
-    /\b(Ritual|Breach|Delirium|Expedition|Precursor|Overseer|Irradiated)\s+Tablet\b/i.test(
+    /\b(Ritual|Breach|Delirium|Expedition|Precursor|Overseer|Irradiated)\s+(?:Precursor\s+)?Tablet\b/i.test(
       rawText
     ) ||
     /\bWaystone\s*\(Tier/i.test(rawText)
@@ -160,8 +160,88 @@ const parseDamageRangeAvg = text => {
   return matches.reduce((sum, m) => sum + (Number(m[1]) + Number(m[2])) / 2, 0);
 };
 
+const EXPEDITION_HAZARD_PATTERNS = [
+  { regex: /immune\s+to\s+physical\s+damage/i, label: "Immune: Physical" },
+  { regex: /immune\s+to\s+fire\s+damage/i, label: "Immune: Fire" },
+  { regex: /immune\s+to\s+cold\s+damage/i, label: "Immune: Cold" },
+  { regex: /immune\s+to\s+lightning\s+damage/i, label: "Immune: Lightning" },
+  { regex: /immune\s+to\s+chaos\s+damage/i, label: "Immune: Chaos" },
+  { regex: /immune\s+to\s+elemental\s+damage/i, label: "Immune: Elemental" },
+  { regex: /immune\s+to\s+curses/i, label: "Immune: Curses" },
+  {
+    regex: /culling\s+strike|kill\s+enemies\s+that\s+have\s+\d+%\s+or\s+lower\s+life/i,
+    label: "Culling Strike",
+  },
+  {
+    regex: /overwhelm\s+\d+%\s+(?:of\s+)?physical\s+damage\s+reduction|hits?\s+ignore\s+armour|ignore\s+physical\s+damage\s+reduction/i,
+    label: "Overwhelm Armour",
+  },
+  {
+    regex: /penetrate\s+\d+%\s+(?:of\s+)?elemental\s+resistances|hits?\s+ignore\s+elemental\s+resistances/i,
+    label: "Ignore/Penetrate Res",
+  },
+  { regex: /hits?\s+cannot\s+be\s+evaded/i, label: "Cannot Evade" },
+  {
+    regex: /hits?\s+cannot\s+be\s+blocked|-\d+%\s+to\s+block\s+chance/i,
+    label: "Block Reduction",
+  },
+  {
+    regex: /cannot\s+leech|life\s+and\s+mana\s+cannot\s+be\s+leeched|damage\s+cannot\s+be\s+leeched/i,
+    label: "Cannot Leech",
+  },
+  {
+    regex: /cannot\s+regenerate|no\s+regeneration|less\s+recovery\s+rate/i,
+    label: "No/Less Regen",
+  },
+  { regex: /cannot\s+gain\s+flask\s+charges/i, label: "No Flask Charges" },
+  { regex: /cannot\s+be\s+frozen|immune\s+to\s+freeze/i, label: "Cannot Be Frozen" },
+  { regex: /cannot\s+be\s+stunned|immune\s+to\s+stun/i, label: "Cannot Be Stunned" },
+  {
+    regex: /cannot\s+be\s+critically\s+struck|immune\s+to\s+critical\s+(?:hits|strikes)|take\s+no\s+extra\s+damage\s+from\s+critical/i,
+    label: "No Crit / Crit Immune",
+  },
+  {
+    regex: /immune\s+to\s+(?:elemental\s+)?ailments|cannot\s+be\s+(?:ignited|shocked|poisoned|bled)/i,
+    label: "Ailment Immune",
+  },
+  {
+    regex: /monsters\s+always\s+(?:deal\s+)?critical|hits?\s+are\s+always\s+critical/i,
+    label: "Always Crit",
+  },
+  {
+    regex: /reflects?\s+\d+%\s+of\s+(?:physical|elemental)\s+damage/i,
+    label: "Damage Reflect",
+  },
+];
+
+const EXPEDITION_FACTION_PATTERNS = [
+  "Knights of the Sun",
+  "Black Scythe Mercenaries",
+  "Druids of the Broken Circle",
+  "Order of the Chalice",
+];
+
+const EXPEDITION_CURRENCY_RE =
+  /^(?:(?:Lesser|Greater|Grand|Exceptional)\s+)?(?:Broken Circle|Black Scythe|Order|Sun)\s+Artifact$|^Exotic Coinage$|^Astragali$|^Burial Medallion$|^Scrap Metal$/i;
+
+export const detectExpeditionHazards = allMods => {
+  const mods = Array.isArray(allMods) ? allMods : [];
+  const found = [];
+  const seen = new Set();
+  for (const mod of mods) {
+    const text = String(mod || "");
+    for (const rule of EXPEDITION_HAZARD_PATTERNS) {
+      if (rule.regex.test(text) && !seen.has(rule.label)) {
+        seen.add(rule.label);
+        found.push(rule.label);
+      }
+    }
+  }
+  return found;
+};
+
 export const detectDangerousMapMods = (itemClass, allMods) => {
-  const isMapLike = /(waystone|map|tablet)/i.test(String(itemClass || ""));
+  const isMapLike = /(waystone|map|tablet|logbook)/i.test(String(itemClass || ""));
   const mods = Array.isArray(allMods) ? allMods : [];
   const found = [];
   const seen = new Set();
@@ -200,13 +280,15 @@ const isNoiseLine = line =>
   /^Item Class:/i.test(line) ||
   /^Rarity:/i.test(line) ||
   /^Item Level:/i.test(line) ||
+  /^Area Level:/i.test(line) ||
+  /^Stack Size:/i.test(line) ||
   /^Requirements:/i.test(line) ||
   /^(Level|Str|Dex|Int|Strength|Dexterity|Intelligence):/i.test(line) ||
   /^Sockets:/i.test(line) ||
   /^Quality:/i.test(line) ||
   /^(Armour|Evasion Rating|Energy Shield|Spirit|Physical Damage|Elemental Damage|Critical Hit Chance|Attacks per Second|Weapon Range|Block Chance):/i.test(line) ||
   /^(Corrupted|Unidentified|Mirrored|Split|Note:)/i.test(line) ||
-  /^Place into/i.test(line);
+  /^(Place into|Take this item to|Can be used in|Right click)/i.test(line);
 
 export const parseClipboardItemText = rawText => {
   if (typeof rawText !== "string" || !rawText.trim()) {
@@ -214,7 +296,11 @@ export const parseClipboardItemText = rawText => {
   }
 
   const normalized = rawText.replace(/\r\n/g, "\n").trim();
-  if (!/^Rarity:/m.test(normalized) && !/^Item Class:/m.test(normalized)) {
+  if (
+    !/^Rarity:/m.test(normalized) &&
+    !/^Item Class:/m.test(normalized) &&
+    !/^Expedition Remnant\b/im.test(normalized)
+  ) {
     return null;
   }
 
@@ -250,6 +336,7 @@ export const parseClipboardItemText = rawText => {
     nameLines.length >= 2 ? nameLines[1] : nameLines[0] || "";
 
   let ilvl = null;
+  let areaLevel = null;
   let reqLevel = null;
   let corrupted = false;
   let armour = null;
@@ -268,6 +355,7 @@ export const parseClipboardItemText = rawText => {
   const fracturedMods = [];
   const explicitMods = [];
   const craftedMods = [];
+  const expeditionFactions = [];
   const modTiers = {};
   const modRollRanges = {};
 
@@ -302,6 +390,20 @@ export const parseClipboardItemText = rawText => {
       const ilvlM = line.match(/^Item Level:\s*(\d+)/i);
       if (ilvlM) {
         ilvl = Number(ilvlM[1]);
+        continue;
+      }
+      const areaLvlM = line.match(/^Area Level:\s*(\d+)/i);
+      if (areaLvlM) {
+        areaLevel = Number(areaLvlM[1]);
+        continue;
+      }
+      const matchedFaction = EXPEDITION_FACTION_PATTERNS.find(
+        f => f.toLowerCase() === line.toLowerCase()
+      );
+      if (matchedFaction) {
+        if (!expeditionFactions.includes(matchedFaction)) {
+          expeditionFactions.push(matchedFaction);
+        }
         continue;
       }
       const reqM = line.match(/^Level:\s*(\d+)/i);
@@ -407,7 +509,16 @@ export const parseClipboardItemText = rawText => {
         }
       : null;
 
+  const isExpeditionCurrency = EXPEDITION_CURRENCY_RE.test(baseType);
+  const isExpedition =
+    isExpeditionCurrency ||
+    /expedition/i.test(itemClass) ||
+    /expedition/i.test(baseType) ||
+    /expedition/i.test(name) ||
+    expeditionFactions.length > 0;
+
   const dangerousMods = detectDangerousMapMods(itemClass, allMods);
+  const expeditionWarnings = detectExpeditionHazards(allMods);
 
   return {
     rawText: normalized,
@@ -417,6 +528,7 @@ export const parseClipboardItemText = rawText => {
     baseType,
     itemTitle: [name, baseType].filter(Boolean).join(" ") || "Unknown Item",
     ilvl,
+    areaLevel,
     reqLevel,
     corrupted,
     armour,
@@ -424,6 +536,10 @@ export const parseClipboardItemText = rawText => {
     energyShield,
     spiritBase,
     weaponDps,
+    isExpedition,
+    isExpeditionCurrency,
+    expeditionFactions,
+    expeditionWarnings,
     dangerousMods,
     enchantMods,
     implicitMods,

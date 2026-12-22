@@ -116,6 +116,35 @@ const buildDetailedExplicitMods = item => {
     .filter(Boolean);
 };
 
+const inferAffixFromTier = tier => {
+  const t = String(tier || "").trim().toUpperCase();
+  if (t.startsWith("P")) return "prefix";
+  if (t.startsWith("S")) return "suffix";
+  return null;
+};
+
+const buildAllDetailedMods = ({
+  enchantMods,
+  runeMods,
+  fracturedMods,
+  implicitMods,
+  desecratedMods,
+  explicitModsDetailed,
+  craftedMods,
+}) => [
+  ...enchantMods.map(text => ({ text, affix: "enchant", tier: "ENC" })),
+  ...runeMods.map(text => ({ text, affix: "rune", tier: "RUNE" })),
+  ...implicitMods.map(text => ({ text, affix: "implicit", tier: "IMP" })),
+  ...fracturedMods.map(text => ({ text, affix: "fractured", tier: "FRAC" })),
+  ...desecratedMods.map(text => ({ text, affix: "desecrated", tier: "DESC" })),
+  ...explicitModsDetailed.map(m => ({
+    text: m.text,
+    affix: inferAffixFromTier(m.tier) || "explicit",
+    tier: m.tier || null,
+  })),
+  ...craftedMods.map(text => ({ text, affix: "crafted", tier: "CRAFT" })),
+];
+
 const computeEmptyAffixes = (frameType, extendedMods) => {
   // Only Rare items (frameType 2) have standard 3 Prefix / 3 Suffix slots
   if (frameType !== 2 || !Array.isArray(extendedMods) || extendedMods.length === 0) {
@@ -224,6 +253,7 @@ export const parseListingItem = raw => {
       fracturedMods: [],
       desecratedMods: [],
       explicitModsDetailed: [],
+      detailedMods: [],
       craftedMods: [],
       emptyPrefixes: null,
       emptySuffixes: null,
@@ -273,6 +303,15 @@ export const parseListingItem = raw => {
   const desecratedMods = cleanModList(item.desecratedMods);
   const explicitModsDetailed = buildDetailedExplicitMods(item);
   const craftedMods = cleanModList(item.craftedMods);
+  const detailedMods = buildAllDetailedMods({
+    enchantMods,
+    runeMods,
+    fracturedMods,
+    implicitMods,
+    desecratedMods,
+    explicitModsDetailed,
+    craftedMods,
+  });
   const allMods = [
     ...enchantMods,
     ...runeMods,
@@ -340,6 +379,7 @@ export const parseListingItem = raw => {
     fracturedMods,
     desecratedMods,
     explicitModsDetailed,
+    detailedMods,
     craftedMods,
     emptyPrefixes,
     emptySuffixes,

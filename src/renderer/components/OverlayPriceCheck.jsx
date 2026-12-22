@@ -25,9 +25,53 @@ const tierClass = tier => {
   const t = String(tier).toUpperCase();
   if (t.startsWith("P")) return "p";
   if (t.startsWith("S")) return "s";
-  if (t === "IMP") return "imp";
-  if (t === "ENC") return "enc";
+  if (t === "IMP" || t === "FRAC") return "imp";
+  if (t === "ENC" || t === "DESC") return "enc";
+  if (t === "RUNE" || t === "BOND") return "rune";
   return "other";
+};
+
+const getCompKey = (comp, idx) => comp?.itemHash || String(idx);
+
+const getAffixBadgeMeta = mod => {
+  const affix = String(mod?.affix || "").toLowerCase();
+  const rawTier = typeof mod?.tier === "string" ? mod.tier.trim() : "";
+  if (affix === "prefix" || rawTier.toUpperCase().startsWith("P")) {
+    return { label: rawTier || "P", cls: "p" };
+  }
+  if (affix === "suffix" || rawTier.toUpperCase().startsWith("S")) {
+    return { label: rawTier || "S", cls: "s" };
+  }
+  if (affix === "implicit") return { label: rawTier || "IMP", cls: "imp" };
+  if (affix === "enchant") return { label: rawTier || "ENC", cls: "enc" };
+  if (affix === "rune") return { label: rawTier || "RUNE", cls: "rune" };
+  if (affix === "bonded") return { label: rawTier || "BOND", cls: "rune" };
+  if (affix === "fractured") return { label: rawTier || "FRAC", cls: "imp" };
+  if (affix === "desecrated") return { label: rawTier || "DESC", cls: "enc" };
+  if (affix === "crafted") return { label: rawTier || "CRAFT", cls: "other" };
+  if (rawTier) return { label: rawTier, cls: tierClass(rawTier) };
+  return null;
+};
+
+const getListingDetailedMods = comp => {
+  if (Array.isArray(comp?.detailedMods) && comp.detailedMods.length > 0) {
+    return comp.detailedMods;
+  }
+  const structured = [
+    ...(comp?.enchantMods || []).map(text => ({ text, affix: "enchant", tier: "ENC" })),
+    ...(comp?.runeMods || []).map(text => ({ text, affix: "rune", tier: "RUNE" })),
+    ...(comp?.implicitMods || []).map(text => ({ text, affix: "implicit", tier: "IMP" })),
+    ...(comp?.fracturedMods || []).map(text => ({ text, affix: "fractured", tier: "FRAC" })),
+    ...(comp?.desecratedMods || []).map(text => ({ text, affix: "desecrated", tier: "DESC" })),
+    ...(comp?.explicitModsDetailed || []).map(m => {
+      const t = String(m?.tier || "").toUpperCase();
+      const affix = t.startsWith("P") ? "prefix" : t.startsWith("S") ? "suffix" : "explicit";
+      return { text: m.text, affix, tier: m.tier || null };
+    }),
+    ...(comp?.craftedMods || []).map(text => ({ text, affix: "crafted", tier: "CRAFT" })),
+  ];
+  if (structured.length > 0) return structured;
+  return (comp?.mods || []).map(text => ({ text, affix: "explicit", tier: null }));
 };
 
 const buildDefaultSearchOptions = (item, targetGame) => ({
@@ -35,7 +79,9 @@ const buildDefaultSearchOptions = (item, targetGame) => ({
   currency: "any",
   indexed: "any",
   rarity:
-    item?.rarity && ["Unique", "Rare", "Magic", "Normal"].includes(item.rarity)
+    item?.rarity &&
+    !item?.isExpeditionCurrency &&
+    ["Unique", "Rare", "Magic", "Normal"].includes(item.rarity)
       ? item.rarity.toLowerCase()
       : "any",
   corrupted: item?.corrupted ? "true" : "any",
@@ -103,7 +149,7 @@ export default function OverlayPriceCheck() {
   const [presetMode, setPresetMode] = useState("quick");
   const [showHiddenMods, setShowHiddenMods] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [previewIdx, setPreviewIdx] = useState(null);
+  const [inspectedKeys, setInspectedKeys] = useState([]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -113,15 +159,15 @@ export default function OverlayPriceCheck() {
   leaguesRef.current = leagues;
   const gameRef = useRef(game);
   gameRef.current = game;
-  const previewIdxRef = useRef(previewIdx);
-  previewIdxRef.current = previewIdx;
+  const inspectedKeysRef = useRef(inspectedKeys);
+  inspectedKeysRef.current = inspectedKeys;
   const leaguesReadyRef = useRef(null);
 
   useEffect(() => {
     const onKeyDown = e => {
       if (e.key === "Escape") {
-        if (previewIdxRef.current !== null) {
-          setPreviewIdx(null);
+        if (inspectedKeysRef.current.length > 0) {
+          setInspectedKeys([]);
         } else {
           window.poeApi.hideOverlay();
         }
@@ -160,7 +206,7 @@ export default function OverlayPriceCheck() {
     setLoading(true);
     setErrorMsg("");
     setStatusNote("");
-    setPreviewIdx(null);
+    setInspectedKeys([]);
     try {
       const res = await window.poeApi.runPriceCheck({
         game: targetGame,
@@ -186,7 +232,7 @@ export default function OverlayPriceCheck() {
       setStatusNote("");
       setShowHiddenMods(false);
       setShowDetails(false);
-      setPreviewIdx(null);
+      setInspectedKeys([]);
       setPresetMode("quick");
       try {
         const prep = await window.poeApi.parsePriceCheck({
@@ -439,11 +485,31 @@ export default function OverlayPriceCheck() {
     ((result.prediction.histogram?.length || 0) > 1 ||
       (result.prediction.drivers?.length || 0) > 0);
 
-  const previewComp =
-    previewIdx !== null ? result?.prediction?.comparables?.[previewIdx] ?? null : null;
+  const inspectedListings = useMemo(() => {
+    const comps = result?.prediction?.comparables || [];
+    return inspectedKeys
+      .map(key => {
+        const idx = comps.findIndex((c, i) => getCompKey(c, i) === key);
+        return idx >= 0 ? { key, comp: comps[idx] } : null;
+      })
+      .filter(Boolean);
+  }, [inspectedKeys, result]);
+
+  useEffect(() => {
+    if (typeof window.poeApi?.setOverlayCompareCount === "function") {
+      window.poeApi.setOverlayCompareCount(inspectedListings.length);
+    }
+  }, [inspectedListings.length]);
+
+  const toggleInspectListing = key => {
+    setInspectedKeys(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    );
+  };
 
   return (
-    <div className={`pk-shell ${game}`}>
+    <div className={`pk-overlay-layout${inspectedListings.length > 0 ? " has-compare" : ""}`}>
+      <div className={`pk-shell ${game}`}>
       {/* Draggable Title Bar */}
       <div className="pk-topbar">
         <div className="pk-topbar-left">
@@ -477,6 +543,12 @@ export default function OverlayPriceCheck() {
               {parsedItem.baseTypeResolved && parsedItem.resolvedBaseType && (
                 <span className="pk-badge gold">{parsedItem.resolvedBaseType}</span>
               )}
+              {parsedItem.areaLevel !== null && parsedItem.areaLevel !== undefined && (
+                <span className="pk-badge blue">Area Lv {parsedItem.areaLevel}</span>
+              )}
+              {(parsedItem.expeditionFactions || []).map(f => (
+                <span key={f} className="pk-badge gold">{f}</span>
+              ))}
               {parsedItem.weaponDps && (
                 <span className="pk-badge blue">
                   {parsedItem.weaponDps.totalDps} DPS
@@ -489,9 +561,14 @@ export default function OverlayPriceCheck() {
               {parsedItem.emptySuffixes > 0 && (
                 <span className="pk-badge green">{parsedItem.emptySuffixes} Open S</span>
               )}
-              {(parsedItem.dangerousMods || []).map(w => (
-                <span key={w} className="pk-badge danger">⚠ {w}</span>
+              {(parsedItem.expeditionWarnings || []).map(w => (
+                <span key={`exp-${w}`} className="pk-badge expedition">☠ {w}</span>
               ))}
+              {(parsedItem.dangerousMods || [])
+                .filter(w => !(parsedItem.expeditionWarnings || []).includes(w))
+                .map(w => (
+                  <span key={w} className="pk-badge danger">⚠ {w}</span>
+                ))}
             </div>
           </div>
         )}
@@ -739,15 +816,17 @@ export default function OverlayPriceCheck() {
                 <div className="pk-empty">No listings match. Try -20% or Any Currency.</div>
               ) : (
                 result.prediction.comparables.map((comp, idx) => {
-                  const isPreviewed = previewIdx === idx;
+                  const compKey = getCompKey(comp, idx);
+                  const isInspected = inspectedKeys.includes(compKey);
                   return (
-                    <div key={comp.itemHash || idx} className={`pk-row-wrap${isPreviewed ? " expanded" : ""}`}>
+                    <div key={compKey} className={`pk-row-wrap${isInspected ? " expanded" : ""}`}>
                       <div className="pk-trow">
                         <button
                           type="button"
-                          className={`pk-icon-btn${isPreviewed ? " active" : ""}`}
-                          onClick={() => setPreviewIdx(isPreviewed ? null : idx)}
-                          title="Inspect mods & comparison"
+                          className={`pk-icon-btn${isInspected ? " active" : ""}`}
+                          onClick={() => toggleInspectListing(compKey)}
+                          title={isInspected ? "Close side-by-side preview" : "Inspect mods side-by-side"}
+                          aria-pressed={isInspected}
                         >
                           <Icon path={ICONS.eye} size={12} />
                         </button>
@@ -783,89 +862,124 @@ export default function OverlayPriceCheck() {
           </>
         ) : null}
       </div>
+      </div>
 
-      {previewComp && (
-        <div
-          className="pk-preview-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={previewComp.itemTitle || "Listing preview"}
-          onClick={() => setPreviewIdx(null)}
-        >
-          <div className="pk-preview-modal" onClick={e => e.stopPropagation()}>
-            <div className="pk-preview-header">
-              <div className="pk-preview-title" style={{ color: getRarityColor(previewComp.frameType) }}>
-                {previewComp.itemTitle}
-              </div>
+      {inspectedListings.length > 0 && (
+        <aside className="pk-compare-dock" aria-label="Side-by-side listing comparison">
+          {inspectedListings.length >= 2 && (
+            <div className="pk-compare-dock-bar">
+              <span className="pk-compare-count">
+                Comparing {inspectedListings.length} listings
+              </span>
               <button
                 type="button"
-                className="pk-icon-btn"
-                onClick={() => setPreviewIdx(null)}
-                title="Close preview"
-                aria-label="Close preview"
+                className="pk-compare-clear"
+                onClick={() => setInspectedKeys([])}
               >
-                <Icon path={ICONS.close} size={13} />
+                Clear
               </button>
             </div>
+          )}
+          <div className="pk-compare-cards">
+            {inspectedListings.map(({ key, comp }) => {
+              const modItems = getListingDetailedMods(comp);
+              return (
+                <div key={key} className="pk-compare-card" data-testid="compare-card">
+                  <div className="pk-preview-header">
+                    <div className="pk-preview-title" style={{ color: getRarityColor(comp.frameType) }}>
+                      {comp.itemTitle}
+                    </div>
+                    <button
+                      type="button"
+                      className="pk-icon-btn"
+                      onClick={() => toggleInspectListing(key)}
+                      title="Close preview"
+                      aria-label={`Close ${comp.itemTitle || "listing"} preview`}
+                    >
+                      <Icon path={ICONS.close} size={13} />
+                    </button>
+                  </div>
 
-            <div className="pk-preview-meta">
-              <InlinePrice
-                amount={previewComp.priceAmount}
-                currency={previewComp.priceCurrency}
-                currencyMap={currencyMap}
-              />
-              <span>iLvl {previewComp.ilvl ?? "—"}</span>
-              <span className="pk-seller">{previewComp.seller || "Unknown"}</span>
-              <span className="pk-age">{formatAge(previewComp.indexed)}</span>
-            </div>
+                  <div className="pk-preview-meta">
+                    <InlinePrice
+                      amount={comp.priceAmount}
+                      currency={comp.priceCurrency}
+                      currencyMap={currencyMap}
+                    />
+                    <span>iLvl {comp.ilvl ?? "—"}</span>
+                    <span className="pk-seller">{comp.seller || "Unknown"}</span>
+                    <span className="pk-age">{formatAge(comp.indexed)}</span>
+                  </div>
 
-            {(previewComp.diff?.better?.length > 0 || previewComp.diff?.worse?.length > 0) && (
-              <div className="pk-detail-diffs">
-                {previewComp.diff.better.map((b, bi) => (
-                  <span key={`b-${bi}`} className="pk-driver up">Yours: {b}</span>
-                ))}
-                {previewComp.diff.worse.map((w, wi) => (
-                  <span key={`w-${wi}`} className="pk-driver down">{w}</span>
-                ))}
-              </div>
-            )}
+                  {(comp.emptyPrefixes > 0 || comp.emptySuffixes > 0) && (
+                    <div className="pk-compare-affixes">
+                      {comp.emptyPrefixes > 0 && (
+                        <span className="pk-badge green">{comp.emptyPrefixes} Open P</span>
+                      )}
+                      {comp.emptySuffixes > 0 && (
+                        <span className="pk-badge green">{comp.emptySuffixes} Open S</span>
+                      )}
+                    </div>
+                  )}
 
-            <div className="pk-preview-mods">
-              {(previewComp.mods || []).length === 0 ? (
-                <div className="pk-empty">No modifiers listed.</div>
-              ) : (
-                (previewComp.mods || []).map((m, mi) => (
-                  <div key={mi} className="pk-detail-mod">{m}</div>
-                ))
-              )}
-            </div>
+                  {(comp.diff?.better?.length > 0 || comp.diff?.worse?.length > 0) && (
+                    <div className="pk-detail-diffs">
+                      {comp.diff.better.map((b, bi) => (
+                        <span key={`b-${bi}`} className="pk-driver up">Yours: {b}</span>
+                      ))}
+                      {comp.diff.worse.map((w, wi) => (
+                        <span key={`w-${wi}`} className="pk-driver down">{w}</span>
+                      ))}
+                    </div>
+                  )}
 
-            {(previewComp.hideoutToken || previewComp.whisperMessage) && (
-              <div className="pk-preview-actions">
-                {previewComp.hideoutToken && (
-                  <button
-                    type="button"
-                    className="pk-preview-action gold"
-                    onClick={() => handleTravelHideout(previewComp)}
-                  >
-                    <Icon path={ICONS.home} size={12} />
-                    <span>Hideout</span>
-                  </button>
-                )}
-                {previewComp.whisperMessage && (
-                  <button
-                    type="button"
-                    className="pk-preview-action"
-                    onClick={() => handleCopyWhisper(previewComp)}
-                  >
-                    <Icon path={ICONS.copy} size={12} />
-                    <span>Copy Whisper</span>
-                  </button>
-                )}
-              </div>
-            )}
+                  <div className="pk-preview-mods">
+                    {modItems.length === 0 ? (
+                      <div className="pk-empty">No modifiers listed.</div>
+                    ) : (
+                      modItems.map((m, mi) => {
+                        const badge = getAffixBadgeMeta(m);
+                        return (
+                          <div key={mi} className="pk-compare-mod-row">
+                            {badge && (
+                              <span className={`pk-tier ${badge.cls}`}>{badge.label}</span>
+                            )}
+                            <span className="pk-compare-mod-text">{m.text}</span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {(comp.hideoutToken || comp.whisperMessage) && (
+                    <div className="pk-preview-actions">
+                      {comp.hideoutToken && (
+                        <button
+                          type="button"
+                          className="pk-preview-action gold"
+                          onClick={() => handleTravelHideout(comp)}
+                        >
+                          <Icon path={ICONS.home} size={12} />
+                          <span>Hideout</span>
+                        </button>
+                      )}
+                      {comp.whisperMessage && (
+                        <button
+                          type="button"
+                          className="pk-preview-action"
+                          onClick={() => handleCopyWhisper(comp)}
+                        >
+                          <Icon path={ICONS.copy} size={12} />
+                          <span>Copy Whisper</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
+        </aside>
       )}
     </div>
   );

@@ -573,6 +573,10 @@ const registerIpcHandlers = () => {
     overlayController ? overlayController.markRendererReady() : null
   );
 
+  ipcMain.handle(IPC_CHANNELS.OVERLAY_SET_COMPARE_COUNT, (_event, count) =>
+    overlayController ? overlayController.setCompareCount(count) : null
+  );
+
   ipcMain.handle(IPC_CHANNELS.ALERT_POPUP_READY, () =>
     alertPopupController ? alertPopupController.markReady() : null
   );
@@ -641,14 +645,15 @@ const registerIpcHandlers = () => {
       }
 
       let enrichedItem = parsedItem;
-      const isTabletOrWaystone = /(tablet|waystone)/i.test(
+      const isSpecialBaseClass = /(tablet|waystone|logbook|currency|artifact)/i.test(
         String(parsedItem.itemClass || "")
       );
       if (
         baseTypeIndexCache[resolvedGame] &&
         (parsedItem.rarity === "Magic" ||
           parsedItem.rarity === "Normal" ||
-          isTabletOrWaystone)
+          parsedItem.rarity === "Currency" ||
+          isSpecialBaseClass)
       ) {
         const canonical = resolveCanonicalBaseType(
           parsedItem.baseType,

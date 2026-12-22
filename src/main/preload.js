@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld("poeApi", {
     ipcRenderer.invoke(IPC_CHANNELS.PRICE_CHECK_CLIPBOARD),
   hideOverlay: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_HIDE),
   overlayReady: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_READY),
+  setOverlayCompareCount: count =>
+    ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_COMPARE_COUNT, count),
   alertPopupReady: () => ipcRenderer.invoke(IPC_CHANNELS.ALERT_POPUP_READY),
   hideAlertPopup: () => ipcRenderer.invoke(IPC_CHANNELS.ALERT_POPUP_HIDE),
   setAlertPopupHover: hovered =>

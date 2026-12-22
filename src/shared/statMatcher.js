@@ -39,6 +39,8 @@ const ITEM_CLASS_TO_CATEGORY = {
   tablets: "map.tablet",
   waystone: "map.waystone",
   waystones: "map.waystone",
+  "expedition logbook": "map.logbook",
+  "expedition logbooks": "map.logbook",
   charm: "flask",
   charms: "flask",
 };
@@ -275,10 +277,12 @@ export const buildTradeSearchQuery = (
     query.name = parsedItem.name;
     query.type = parsedItem.baseType;
   } else if (
-    (parsedItem?.rarity === "Currency" || parsedItem?.rarity === "Gem") &&
-    parsedItem.baseType
+    (parsedItem?.rarity === "Currency" ||
+      parsedItem?.rarity === "Gem" ||
+      parsedItem?.isExpeditionCurrency) &&
+    (parsedItem.resolvedBaseType || parsedItem.baseType)
   ) {
-    query.type = parsedItem.baseType;
+    query.type = parsedItem.resolvedBaseType || parsedItem.baseType;
   } else if (parsedItem?.baseTypeResolved && parsedItem?.resolvedBaseType) {
     query.type = parsedItem.resolvedBaseType;
   } else {

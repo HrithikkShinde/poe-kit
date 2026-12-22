@@ -333,6 +333,9 @@ export default function App() {
           onToggleMute={handleToggleMute}
           hasErrors={hasErrors}
           auth={auth}
+          updateState={updateState}
+          onDownloadUpdate={() => window.poeApi.downloadUpdate()}
+          onInstallUpdate={() => window.poeApi.installUpdate()}
           onOpenDrawer={drawer => setActiveDrawer(drawer)}
         />
 

@@ -199,4 +199,25 @@ Item Level: 82
     expect(matched.length).toBeGreaterThan(0);
     expect(matched.every(m => m.enabled === false)).toBe(true);
   });
+
+  it("builds valid trade queries for Magic Expedition Logbooks and Expedition Artifacts", () => {
+    const magicLogbook = parseClipboardItemText(`Item Class: Expedition Logbooks
+Rarity: Magic
+Bountiful Expedition Logbook of the Sun
+--------
+Area Level: 80`);
+    const logbookQuery = buildTradeSearchQuery(magicLogbook, [], { game: "poe2" });
+    expect(logbookQuery.query.type).toBeUndefined();
+    expect(logbookQuery.query.filters.type_filters.filters.category.option).toBe(
+      "map.logbook"
+    );
+
+    const artifact = parseClipboardItemText(`Item Class: Stackable Currency
+Rarity: Normal
+Sun Artifact
+--------
+Stack Size: 42/5000`);
+    const artifactQuery = buildTradeSearchQuery(artifact, [], { game: "poe2" });
+    expect(artifactQuery.query.type).toBe("Sun Artifact");
+  });
 });

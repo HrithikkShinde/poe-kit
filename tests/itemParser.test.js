@@ -241,6 +241,25 @@ describe("itemParser", () => {
       // 22 + 12 + 45 = 79
       expect(parsed.totalEleRes).toBe(79);
       expect(parsed.mods.length).toBe(5);
+      expect(parsed.detailedMods).toEqual([
+        { text: "+12% to Cold Resistance", affix: "rune", tier: "RUNE" },
+        { text: "+22% to Fire Resistance", affix: "implicit", tier: "IMP" },
+        {
+          text: "Adds 8 to 17 Physical Damage to Attacks",
+          affix: "prefix",
+          tier: "P9",
+        },
+        {
+          text: "14% increased Rarity of Items found",
+          affix: "suffix",
+          tier: "S2",
+        },
+        {
+          text: "+45% to Cold Resistance",
+          affix: "suffix",
+          tier: "S1",
+        },
+      ]);
     });
   });
 });

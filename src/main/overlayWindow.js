@@ -3,11 +3,15 @@ import { IPC_CHANNELS } from "../shared/constants.js";
 
 const OVERLAY_WIDTH = 475;
 const OVERLAY_HEIGHT = 630;
+const COMPARE_CARD_WIDTH = 310;
+const COMPARE_GAP = 8;
+const MAX_COMPARE_COLUMNS = 3;
 
 export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
   let overlayWin = null;
   let rendererReady = false;
   let pendingPayload = null;
+  let activeWorkArea = null;
 
   const escapeShortcutRegistered = () => globalShortcut.isRegistered("Escape");
 
@@ -29,11 +33,12 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
       width: OVERLAY_WIDTH,
       height: OVERLAY_HEIGHT,
       frame: false,
+      transparent: true,
       resizable: true,
       skipTaskbar: true,
       show: false,
       alwaysOnTop: true,
-      backgroundColor: "#111013",
+      backgroundColor: "#00000000",
       webPreferences: {
         preload: preloadPath,
         nodeIntegration: false,
@@ -71,6 +76,7 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     const pt = cursorPt || screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(pt);
     const area = display.workArea;
+    activeWorkArea = area;
 
     // Center the overlay in the active display's workArea, clamped inside bounds
     const centeredX = area.x + (area.width - OVERLAY_WIDTH) / 2;
@@ -102,6 +108,42 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     }
   };
 
+  const setCompareCount = count => {
+    if (!overlayWin || overlayWin.isDestroyed()) return null;
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    const area =
+      activeWorkArea ||
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+
+    const visibleCols = Math.min(n, MAX_COMPARE_COLUMNS);
+    const desiredWidth =
+      visibleCols > 0
+        ? OVERLAY_WIDTH + visibleCols * (COMPARE_CARD_WIDTH + COMPARE_GAP)
+        : OVERLAY_WIDTH;
+    const maxWidth = Math.max(OVERLAY_WIDTH, area.width - 24);
+    const width = Math.min(desiredWidth, maxWidth);
+
+    const centeredX = area.x + (area.width - width) / 2;
+    const centeredY = area.y + (area.height - OVERLAY_HEIGHT) / 2;
+    const clampedX = Math.max(
+      area.x,
+      Math.min(centeredX, area.x + Math.max(0, area.width - width))
+    );
+    const clampedY = Math.max(
+      area.y,
+      Math.min(centeredY, area.y + Math.max(0, area.height - OVERLAY_HEIGHT))
+    );
+
+    const bounds = {
+      x: Math.round(clampedX),
+      y: Math.round(clampedY),
+      width: Math.round(width),
+      height: OVERLAY_HEIGHT,
+    };
+    overlayWin.setBounds(bounds);
+    return bounds;
+  };
+
   const markRendererReady = () => {
     rendererReady = true;
     const payload = pendingPayload;
@@ -125,5 +167,12 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     }
   };
 
-  return { ensureWindow, showAtCursor, markRendererReady, hide, destroy };
+  return {
+    ensureWindow,
+    showAtCursor,
+    setCompareCount,
+    markRendererReady,
+    hide,
+    destroy,
+  };
 };

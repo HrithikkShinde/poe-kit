@@ -21,6 +21,7 @@ import BoltIcon from "@mui/icons-material/Bolt";
 import BookmarksIcon from "@mui/icons-material/Bookmarks";
 import AutoGraphIcon from "@mui/icons-material/AutoGraph";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import SystemUpdateAltIcon from "@mui/icons-material/SystemUpdateAlt";
 
 export default function TopBar({
   activeGame,
@@ -38,6 +39,9 @@ export default function TopBar({
   onToggleMute,
   hasErrors,
   auth,
+  updateState,
+  onDownloadUpdate,
+  onInstallUpdate,
   onOpenDrawer,
 }) {
   return (
@@ -249,6 +253,91 @@ export default function TopBar({
 
       {/* Right: Status & Slide-over Controls */}
       <Stack direction="row" spacing={0.75} alignItems="center">
+        {updateState?.status === "available" && (
+          <Tooltip
+            title={`POE Kit v${updateState.latestVersion} is available — click to download`}
+          >
+            <Button
+              size="small"
+              variant="contained"
+              color="success"
+              startIcon={<SystemUpdateAltIcon sx={{ fontSize: 15 }} />}
+              onClick={onDownloadUpdate}
+              sx={{
+                height: 28,
+                px: 1.4,
+                borderRadius: 999,
+                fontSize: 11.5,
+                fontWeight: 800,
+                letterSpacing: "0.02em",
+                textTransform: "none",
+                color: "#052e16",
+                bgcolor: "#4ade80",
+                border: "1px solid #86efac",
+                boxShadow: "0 0 0 0 rgba(74, 222, 128, 0.7)",
+                "@keyframes pkUpdatePulse": {
+                  "0%": { boxShadow: "0 0 0 0 rgba(74, 222, 128, 0.7)" },
+                  "70%": { boxShadow: "0 0 0 8px rgba(74, 222, 128, 0)" },
+                  "100%": { boxShadow: "0 0 0 0 rgba(74, 222, 128, 0)" },
+                },
+                animation: "pkUpdatePulse 1.8s infinite",
+                "&:hover": {
+                  bgcolor: "#86efac",
+                },
+              }}
+            >
+              Update v{updateState.latestVersion}
+            </Button>
+          </Tooltip>
+        )}
+
+        {updateState?.status === "downloading" && (
+          <Chip
+            size="small"
+            icon={<SystemUpdateAltIcon sx={{ fontSize: 14 }} />}
+            label={`Updating ${updateState.progress || 0}%`}
+            color="info"
+            sx={{ height: 26, fontSize: 11, fontWeight: 700 }}
+          />
+        )}
+
+        {updateState?.status === "downloaded" && (
+          <Tooltip
+            title={`POE Kit v${updateState.latestVersion} downloaded — click to restart and install`}
+          >
+            <Button
+              size="small"
+              variant="contained"
+              color="warning"
+              startIcon={<SystemUpdateAltIcon sx={{ fontSize: 15 }} />}
+              onClick={onInstallUpdate}
+              sx={{
+                height: 28,
+                px: 1.4,
+                borderRadius: 999,
+                fontSize: 11.5,
+                fontWeight: 800,
+                letterSpacing: "0.02em",
+                textTransform: "none",
+                color: "#1c1917",
+                bgcolor: "#fbbf24",
+                border: "1px solid #fde68a",
+                "@keyframes pkInstallPulse": {
+                  "0%": { boxShadow: "0 0 0 0 rgba(251, 191, 36, 0.7)" },
+                  "70%": { boxShadow: "0 0 0 8px rgba(251, 191, 36, 0)" },
+                  "100%": { boxShadow: "0 0 0 0 rgba(251, 191, 36, 0)" },
+                },
+                animation: "pkInstallPulse 1.8s infinite",
+                "&:hover": {
+                  bgcolor: "#fde68a",
+                },
+              }}
+            >
+              Install v{updateState.latestVersion}
+            </Button>
+          </Tooltip>
+        )}
+
         <Tooltip
           title={
             isRateLimited

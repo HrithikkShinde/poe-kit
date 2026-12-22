@@ -49,6 +49,7 @@ beforeEach(() => {
     },
     overlayReady: vi.fn().mockResolvedValue(null),
     hideOverlay: vi.fn(),
+    setOverlayCompareCount: vi.fn(),
   };
 });
 
@@ -103,9 +104,9 @@ test("displays mod roll ranges next to tier badges", async () => {
   expect(screen.getByText("+42% to Fire Resistance")).toBeInTheDocument();
 });
 
-test("eye icon opens floating listing preview modal and dismisses via close, backdrop, or Escape", async () => {
+test("eye icons toggle multiple non-covering side-by-side comparison cards with P/S badges", async () => {
   runPriceCheck.mockResolvedValue({
-    total: 1,
+    total: 2,
     prediction: {
       fair: { amount: 5, currency: "divine" },
       low: { display: "4 div" },
@@ -123,12 +124,39 @@ test("eye icon opens floating listing preview modal and dismisses via close, bac
           ilvl: 82,
           seller: "ExileMerchant",
           indexed: new Date().toISOString(),
+          emptyPrefixes: 1,
+          emptySuffixes: 0,
           diff: { better: ["+10 Life"], worse: [] },
+          detailedMods: [
+            { text: "+12% to Cold Resistance", affix: "rune", tier: "RUNE" },
+            { text: "+8% to all Elemental Resistances", affix: "implicit", tier: "IMP" },
+            { text: "+64 to maximum Life", affix: "prefix", tier: "P1" },
+            { text: "+32% to Lightning Resistance", affix: "suffix", tier: "S2" },
+          ],
           mods: [
+            "+12% to Cold Resistance",
+            "+8% to all Elemental Resistances",
             "+64 to maximum Life",
             "+32% to Lightning Resistance",
-            "+16% to all Elemental Resistances",
           ],
+        },
+        {
+          itemHash: "def456",
+          itemTitle: "Golem Eye Ruby Ring",
+          frameType: 2,
+          priceAmount: 6,
+          priceCurrency: "divine",
+          ilvl: 83,
+          seller: "SecondSeller",
+          indexed: new Date().toISOString(),
+          emptyPrefixes: 0,
+          emptySuffixes: 2,
+          diff: { better: [], worse: ["Market +15 Life"] },
+          detailedMods: [
+            { text: "+79 to maximum Life", affix: "prefix", tier: "P1" },
+            { text: "+41% to Fire Resistance", affix: "suffix", tier: "S1" },
+          ],
+          mods: ["+79 to maximum Life", "+41% to Fire Resistance"],
         },
       ],
     },
@@ -139,42 +167,87 @@ test("eye icon opens floating listing preview modal and dismisses via close, bac
     await triggerHandler({ rawText: "copy" });
   });
 
+  expect(screen.queryAllByTestId("compare-card")).toHaveLength(0);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-  const eyeBtn = screen.getByTitle("Inspect mods & comparison");
+  const eyeBtns = screen.getAllByTitle("Inspect mods side-by-side");
+  expect(eyeBtns).toHaveLength(2);
+
+  // Open first listing side-by-side (main panel stays visible and interactive)
   await act(async () => {
-    eyeBtn.click();
+    eyeBtns[0].click();
   });
-
-  const dialog = screen.getByRole("dialog");
-  expect(dialog).toBeInTheDocument();
+  expect(screen.getAllByTestId("compare-card")).toHaveLength(1);
   expect(screen.getByText("Woe Grip Prismatic Ring")).toBeInTheDocument();
-  expect(screen.getByText("+64 to maximum Life")).toBeInTheDocument();
-  expect(screen.getByText("+16% to all Elemental Resistances")).toBeInTheDocument();
+  expect(screen.getByText("P1")).toBeInTheDocument();
+  expect(screen.getByText("S2")).toBeInTheDocument();
+  expect(screen.getByText("IMP")).toBeInTheDocument();
+  expect(screen.getByText("RUNE")).toBeInTheDocument();
+  expect(screen.getByText("1 Open P")).toBeInTheDocument();
+  expect(window.poeApi.setOverlayCompareCount).toHaveBeenCalledWith(1);
 
-  // Escape closes preview modal first without hiding the overlay
+  // Open second listing simultaneously without closing the first
+  await act(async () => {
+    eyeBtns[1].click();
+  });
+  expect(screen.getAllByTestId("compare-card")).toHaveLength(2);
+  expect(screen.getByText("Golem Eye Ruby Ring")).toBeInTheDocument();
+  expect(screen.getByText("2 Open S")).toBeInTheDocument();
+  expect(screen.getByText("Comparing 2 listings")).toBeInTheDocument();
+  expect(window.poeApi.setOverlayCompareCount).toHaveBeenCalledWith(2);
+
+  // Close only the first card via its close button
+  await act(async () => {
+    screen.getByLabelText("Close Woe Grip Prismatic Ring preview").click();
+  });
+  expect(screen.getAllByTestId("compare-card")).toHaveLength(1);
+  expect(screen.queryByText("Woe Grip Prismatic Ring")).not.toBeInTheDocument();
+  expect(screen.getByText("Golem Eye Ruby Ring")).toBeInTheDocument();
+
+  // Re-open first card and test Clear button
+  await act(async () => {
+    eyeBtns[0].click();
+  });
+  expect(screen.getAllByTestId("compare-card")).toHaveLength(2);
+  await act(async () => {
+    screen.getByText("Clear").click();
+  });
+  expect(screen.queryAllByTestId("compare-card")).toHaveLength(0);
+  expect(window.poeApi.setOverlayCompareCount).toHaveBeenLastCalledWith(0);
+
+  // Re-open one card and verify Escape closes side cards before hiding overlay
+  await act(async () => {
+    eyeBtns[0].click();
+  });
+  expect(screen.getAllByTestId("compare-card")).toHaveLength(1);
   await act(async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryAllByTestId("compare-card")).toHaveLength(0);
   expect(window.poeApi.hideOverlay).not.toHaveBeenCalled();
+});
 
-  // Re-open and dismiss via backdrop click
-  await act(async () => {
-    eyeBtn.click();
+test("renders Expedition hazard warnings, area level, and faction badges", async () => {
+  parsePriceCheck.mockResolvedValueOnce({
+    game: "poe2",
+    parsedItem: {
+      itemTitle: "Blighted Canyon Expedition Logbook",
+      areaLevel: 81,
+      expeditionFactions: ["Knights of the Sun"],
+      expeditionWarnings: ["Immune: Fire", "Culling Strike"],
+      dangerousMods: ["Damage Reflect"],
+    },
+    matchedStats: [],
   });
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  await act(async () => {
-    screen.getByRole("dialog").click();
-  });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-  // Re-open and dismiss via close button
+  render(React.createElement(OverlayPriceCheck));
   await act(async () => {
-    eyeBtn.click();
+    await triggerHandler({ rawText: "copy" });
   });
-  await act(async () => {
-    screen.getByLabelText("Close preview").click();
-  });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  expect(screen.getByText("Area Lv 81")).toBeInTheDocument();
+  expect(screen.getByText("Knights of the Sun")).toBeInTheDocument();
+  expect(screen.getByText(/Immune: Fire/)).toBeInTheDocument();
+  expect(screen.getByText(/Culling Strike/)).toBeInTheDocument();
+  expect(screen.getByText(/Damage Reflect/)).toBeInTheDocument();
 });

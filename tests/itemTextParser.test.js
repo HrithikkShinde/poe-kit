@@ -240,4 +240,95 @@ Can be used in a personal Map Device to add modifiers to a Map.`;
     expect(parsed.implicitMods).toContain("Adds Ritual Altars to a Map");
     expect(parsed.implicitMods).toContain("10 uses remaining");
   });
+
+  it("parses Expedition Logbooks with area level, factions, and remnant hazard warnings", () => {
+    const raw = `Item Class: Expedition Logbooks
+Rarity: Rare
+Blighted Canyon
+Expedition Logbook
+--------
+Area Level: 81
+--------
+Item Level: 83
+--------
+Forest Ruins
+Knights of the Sun
+Area contains an additional Underground Area (implicit)
+12% increased number of Explosives (implicit)
+--------
+Monsters are Immune to Fire Damage
+Monsters have Culling Strike
+Hits ignore Armour
+Monsters cannot be Frozen
+Damage cannot be Leeched from Monsters
+--------
+Take this item to Dannig in your Hideout to open portals to an expedition.`;
+
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed).not.toBeNull();
+    expect(parsed.isExpedition).toBe(true);
+    expect(parsed.areaLevel).toBe(81);
+    expect(parsed.ilvl).toBe(83);
+    expect(parsed.expeditionFactions).toEqual(["Knights of the Sun"]);
+    expect(parsed.explicitMods.some(m => /^Area Level:/i.test(m))).toBe(false);
+    expect(parsed.explicitMods.some(m => /^Take this item to/i.test(m))).toBe(false);
+    expect(parsed.expeditionWarnings).toEqual(
+      expect.arrayContaining([
+        "Immune: Fire",
+        "Culling Strike",
+        "Overwhelm Armour",
+        "Cannot Be Frozen",
+        "Cannot Leech",
+      ])
+    );
+  });
+
+  it("parses PoE 2 Expedition Precursor Tablets and Expedition Artifacts/Coinage cleanly", () => {
+    const tabletRaw = `Item Class: Tablets
+Rarity: Magic
+Bountiful Expedition Precursor Tablet of the Sun
+--------
+Item Level: 81
+--------
+{ Implicit Modifier }
+10 uses remaining
+Area contains an Expedition`;
+    const tablet = parseClipboardItemText(tabletRaw);
+    expect(tablet.detectedGame).toBe("poe2");
+    expect(tablet.isExpedition).toBe(true);
+
+    const artifactRaw = `Item Class: Stackable Currency
+Rarity: Currency
+Sun Artifact
+--------
+Stack Size: 120/5000
+--------
+Right click this item to use it with Dannig.`;
+    const artifact = parseClipboardItemText(artifactRaw);
+    expect(artifact.isExpedition).toBe(true);
+    expect(artifact.isExpeditionCurrency).toBe(true);
+    expect(artifact.baseType).toBe("Sun Artifact");
+    expect(artifact.explicitMods).toEqual([]);
+  });
+
+  it("detects Expedition Remnant build-bricking hazards including immunities and crit/stun locks", () => {
+    const raw = `Expedition Remnant
+--------
+Monsters are Immune to Physical Damage
+Monsters are Immune to Chaos Damage
+Monsters cannot be Critically Struck
+Monsters cannot be Stunned
+Monsters Penetrate 20% of Elemental Resistances`;
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed).not.toBeNull();
+    expect(parsed.expeditionWarnings).toEqual(
+      expect.arrayContaining([
+        "Immune: Physical",
+        "Immune: Chaos",
+        "No Crit / Crit Immune",
+        "Cannot Be Stunned",
+        "Ignore/Penetrate Res",
+      ])
+    );
+  });
 });
