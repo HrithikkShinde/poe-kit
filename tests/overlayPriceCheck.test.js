@@ -251,3 +251,93 @@ test("renders Expedition hazard warnings, area level, and faction badges", async
   expect(screen.getByText(/Culling Strike/)).toBeInTheDocument();
   expect(screen.getByText(/Damage Reflect/)).toBeInTheDocument();
 });
+
+test("auto-enables top Energy Shield over local ES mods and applies -5% tolerance consistently", async () => {
+  parsePriceCheck.mockResolvedValueOnce({
+    game: "poe2",
+    parsedItem: {
+      itemTitle: "Spirit Stride Expert Silk Slippers",
+      rarity: "Rare",
+      energyShield: 287,
+      armour: null,
+      evasion: null,
+      ilvl: 81,
+      reqLevel: 72,
+      spiritBase: null,
+      weaponDps: null,
+      explicitMods: [
+        "34% increased Energy Shield",
+        "+54 to maximum Energy Shield",
+        "30% increased Movement Speed",
+      ],
+    },
+    matchedStats: [
+      {
+        statId: "explicit.stat_ms",
+        text: "30% increased Movement Speed",
+        value: 30,
+        enabled: true,
+        weight: 95,
+        isLocalDefense: false,
+      },
+      {
+        statId: "explicit.stat_es_pct",
+        text: "34% increased Energy Shield",
+        value: 34,
+        enabled: false,
+        weight: 85,
+        isLocalDefense: true,
+      },
+      {
+        statId: "explicit.stat_es_flat",
+        text: "+54 to maximum Energy Shield",
+        value: 54,
+        enabled: false,
+        weight: 85,
+        isLocalDefense: true,
+      },
+    ],
+  });
+
+  render(React.createElement(OverlayPriceCheck));
+  await act(async () => {
+    await triggerHandler({ rawText: "copy" });
+  });
+
+  // Top Energy Shield property auto-enabled with -10% default min (floor(287 * 0.9) = 258)
+  const esPropBtn = screen.getByText("Energy Shield").closest("button");
+  expect(esPropBtn).toHaveClass("on");
+  const initialCall = runPriceCheck.mock.calls[0][0];
+  expect(initialCall.searchOptions.equipment.energyShield).toMatchObject({
+    enabled: true,
+    min: 258,
+  });
+
+  // Local ES mods remain visible, unchecked, and manually toggleable
+  const localEsBtn = screen.getByText("34% increased Energy Shield").closest("button");
+  expect(localEsBtn).not.toHaveClass("on");
+  expect(screen.getByText("+54 to maximum Energy Shield")).toBeInTheDocument();
+
+  // Click -5% preset button: updates both mod mins (0.95) and top ES min (floor(287 * 0.95) = 272)
+  const minusFiveBtn = screen.getByRole("button", { name: "-5%" });
+  await act(async () => {
+    minusFiveBtn.click();
+  });
+  expect(minusFiveBtn).toHaveClass("active");
+
+  const tightCall = runPriceCheck.mock.calls[runPriceCheck.mock.calls.length - 1][0];
+  expect(tightCall.searchOptions.equipment.energyShield).toMatchObject({
+    enabled: true,
+    min: 272,
+  });
+  expect(tightCall.customFilters.find(f => f.statId === "explicit.stat_ms").min).toBe(28);
+  expect(tightCall.customFilters.find(f => f.statId === "explicit.stat_es_pct").min).toBe(32);
+
+  // Clicking Exact updates ES min to 287 and MS min to 30
+  await act(async () => {
+    screen.getByRole("button", { name: "Exact" }).click();
+  });
+  const exactCall = runPriceCheck.mock.calls[runPriceCheck.mock.calls.length - 1][0];
+  expect(exactCall.searchOptions.equipment.energyShield.min).toBe(287);
+  expect(exactCall.customFilters.find(f => f.statId === "explicit.stat_ms").min).toBe(30);
+});

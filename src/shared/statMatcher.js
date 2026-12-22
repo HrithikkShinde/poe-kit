@@ -58,6 +58,63 @@ const extractNumbers = text => {
   return matches ? matches.map(Number).filter(Number.isFinite) : [];
 };
 
+const LOCAL_DEFENSE_PCT_RE =
+  /^\+?\d+(?:\.\d+)?%\s+increased\s+((?:armour|evasion(?:\s+rating)?|energy\s+shield)(?:(?:\s*,\s*|\s+and\s+)(?:armour|evasion(?:\s+rating)?|energy\s+shield))*)(?:\s*\(local\))?$/i;
+const LOCAL_DEFENSE_FLAT_RE =
+  /^\+\d+(?:\.\d+)?\s+to\s+(maximum\s+energy\s+shield|armour|evasion(?:\s+rating)?)(?:\s*\(local\))?$/i;
+const LOCAL_PHYS_PCT_RE =
+  /^\+?\d+(?:\.\d+)?%\s+increased\s+physical\s+damage(?:\s*\(local\))?$/i;
+const LOCAL_ADDS_DMG_RE =
+  /^adds\s+\d+(?:\.\d+)?\s+to\s+\d+(?:\.\d+)?\s+(?:physical|fire|cold|lightning|chaos)\s+damage(?:\s*\(local\))?$/i;
+
+export const getLocalDefenseTypes = modText => {
+  const t = String(modText || "").trim();
+  const match = t.match(LOCAL_DEFENSE_PCT_RE) || t.match(LOCAL_DEFENSE_FLAT_RE);
+  if (!match) return [];
+  const body = match[1].toLowerCase();
+  const types = [];
+  if (body.includes("armour")) types.push("armour");
+  if (body.includes("evasion")) types.push("evasion");
+  if (body.includes("energy shield")) types.push("energyShield");
+  return types;
+};
+
+export const isLocalDefenseMod = modText => getLocalDefenseTypes(modText).length > 0;
+
+export const isLocalWeaponDamageMod = modText => {
+  const t = String(modText || "").trim();
+  return LOCAL_PHYS_PCT_RE.test(t) || LOCAL_ADDS_DMG_RE.test(t);
+};
+
+export const getItemTopDps = parsedItem => {
+  const w = parsedItem?.weaponDps;
+  if (!w) return 0;
+  if (Number(w.totalDps) > 0) return Number(w.totalDps);
+  const summed = (Number(w.pDps) || 0) + (Number(w.eDps) || 0) + (Number(w.cDps) || 0);
+  return summed > 0 ? Math.round(summed * 10) / 10 : 0;
+};
+
+export const getItemLocalDefenseTypes = (parsedItem, matchedStats = []) => {
+  const found = new Set();
+  const mods = [
+    ...(parsedItem?.explicitMods || []),
+    ...(parsedItem?.fracturedMods || []),
+    ...(parsedItem?.craftedMods || []),
+  ];
+  const list = mods.length > 0 ? mods : parsedItem?.mods || [];
+  for (const modText of list) {
+    for (const defType of getLocalDefenseTypes(modText)) {
+      found.add(defType);
+    }
+  }
+  for (const stat of Array.isArray(matchedStats) ? matchedStats : []) {
+    for (const defType of getLocalDefenseTypes(stat?.text)) {
+      found.add(defType);
+    }
+  }
+  return found;
+};
+
 const computeModWeight = text => {
   const t = String(text || "").toLowerCase();
   if (/level of all .*skills?/i.test(t)) return 100;
@@ -135,6 +192,12 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
     ...(parsedItem.enchantMods || []).map(text => ({ text, modType: "enchant" })),
   ];
 
+  const activeDefenseTypes = new Set();
+  if (Number(parsedItem.armour) > 0) activeDefenseTypes.add("armour");
+  if (Number(parsedItem.evasion) > 0) activeDefenseTypes.add("evasion");
+  if (Number(parsedItem.energyShield) > 0) activeDefenseTypes.add("energyShield");
+  const hasTopDps = getItemTopDps(parsedItem) > 0;
+
   for (const { text: modText, modType } of candidateEntries) {
     const key = normalizeTemplateKey(modText);
     const candidates = statIndex.byKey.get(key);
@@ -169,6 +232,12 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
       /to (all elemental|fire|cold|lightning) resist/i.test(modText) &&
       seenStatIds.has("pseudo.pseudo_total_elemental_resistance");
 
+    const localDefenseTypes = getLocalDefenseTypes(modText);
+    const isSuppressedLocalDefense =
+      activeDefenseTypes.size > 0 &&
+      localDefenseTypes.some(t => activeDefenseTypes.has(t));
+    const isSuppressedLocalWeapon = hasTopDps && isLocalWeaponDamageMod(modText);
+
     const tier =
       modType === "implicit"
         ? "IMP"
@@ -190,7 +259,14 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
       tier,
       rollRange: parsedItem.modRollRanges?.[modText] || null,
       modType,
-      enabled: !isIndividualEleRes && modType !== "implicit" && modType !== "enchant",
+      isLocalDefense: isSuppressedLocalDefense,
+      isLocalWeaponDamage: isSuppressedLocalWeapon,
+      enabled:
+        !isIndividualEleRes &&
+        !isSuppressedLocalDefense &&
+        !isSuppressedLocalWeapon &&
+        modType !== "implicit" &&
+        modType !== "enchant",
       isPseudo: false,
     });
   }

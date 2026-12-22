@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { getItemLocalDefenseTypes, getItemTopDps } from "../../shared/statMatcher.js";
 import { getRarityColor } from "../theme.js";
 import "./overlay.css";
 
@@ -74,32 +75,63 @@ const getListingDetailedMods = comp => {
   return (comp?.mods || []).map(text => ({ text, affix: "explicit", tier: null }));
 };
 
-const buildDefaultSearchOptions = (item, targetGame) => ({
-  status: targetGame === "poe2" ? "securable" : "online",
-  currency: "any",
-  indexed: "any",
-  rarity:
-    item?.rarity &&
-    !item?.isExpeditionCurrency &&
-    ["Unique", "Rare", "Magic", "Normal"].includes(item.rarity)
-      ? item.rarity.toLowerCase()
-      : "any",
-  corrupted: item?.corrupted ? "true" : "any",
-  ilvl: { enabled: false, min: item?.ilvl ?? "", max: "" },
-  reqLevel: { enabled: false, min: "", max: item?.reqLevel ?? "" },
-  equipment: {
-    armour: { enabled: false, min: item?.armour ?? "", max: "" },
-    evasion: { enabled: false, min: item?.evasion ?? "", max: "" },
-    energyShield: { enabled: false, min: item?.energyShield ?? "", max: "" },
-    spirit: { enabled: false, min: item?.spiritBase ?? "", max: "" },
-    dps: {
-      enabled: false,
-      min: item?.weaponDps?.totalDps ? Math.floor(item.weaponDps.totalDps * 0.9) : "",
-      max: "",
+const PRESET_FACTORS = {
+  exact: 1,
+  tight: 0.95,
+  quick: 0.9,
+  broad: 0.8,
+};
+
+const scaleMinVal = (val, factor) =>
+  Number.isFinite(val) && val > 0 ? Math.max(1, Math.floor(val * factor)) : "";
+
+const buildDefaultSearchOptions = (item, targetGame, matchedStats = [], factor = 0.9) => {
+  const isUnique = item?.rarity === "Unique";
+  const localDefTypes = getItemLocalDefenseTypes(item, matchedStats);
+  const topDps = getItemTopDps(item);
+
+  return {
+    status: targetGame === "poe2" ? "securable" : "online",
+    currency: "any",
+    indexed: "any",
+    rarity:
+      item?.rarity &&
+      !item?.isExpeditionCurrency &&
+      ["Unique", "Rare", "Magic", "Normal"].includes(item.rarity)
+        ? item.rarity.toLowerCase()
+        : "any",
+    corrupted: item?.corrupted ? "true" : "any",
+    ilvl: { enabled: false, min: item?.ilvl ?? "", max: "" },
+    reqLevel: { enabled: false, min: "", max: item?.reqLevel ?? "" },
+    equipment: {
+      armour: {
+        enabled: !isUnique && Number(item?.armour) > 0 && localDefTypes.has("armour"),
+        min: scaleMinVal(item?.armour, factor),
+        max: "",
+      },
+      evasion: {
+        enabled: !isUnique && Number(item?.evasion) > 0 && localDefTypes.has("evasion"),
+        min: scaleMinVal(item?.evasion, factor),
+        max: "",
+      },
+      energyShield: {
+        enabled:
+          !isUnique &&
+          Number(item?.energyShield) > 0 &&
+          localDefTypes.has("energyShield"),
+        min: scaleMinVal(item?.energyShield, factor),
+        max: "",
+      },
+      spirit: { enabled: false, min: item?.spiritBase ?? "", max: "" },
+      dps: {
+        enabled: !isUnique && topDps > 0,
+        min: scaleMinVal(topDps, factor),
+        max: "",
+      },
     },
-  },
-  manualSearch: false,
-});
+    manualSearch: false,
+  };
+};
 
 // Lightweight inline SVG icons (zero icon-font/MUI overhead)
 const Icon = ({ path, size = 13 }) => (
@@ -245,13 +277,22 @@ export default function OverlayPriceCheck() {
           return;
         }
         const resolvedGame = prep.game || payload?.preferredGame || "poe2";
-        const initialOpts = buildDefaultSearchOptions(prep.parsedItem, resolvedGame);
+        const initialOpts = buildDefaultSearchOptions(
+          prep.parsedItem,
+          resolvedGame,
+          prep.matchedStats || [],
+          PRESET_FACTORS.quick
+        );
         const initialFilters = (prep.matchedStats || []).map(m => ({
           ...m,
-          isHidden: !m.enabled && (m.weight || 0) < 65,
+          isHidden:
+            !m.enabled &&
+            !m.isLocalDefense &&
+            !m.isLocalWeaponDamage &&
+            (m.weight || 0) < 65,
           min:
             Number.isFinite(m.value) && m.value > 0
-              ? Math.max(1, Math.floor(m.value * 0.9))
+              ? Math.max(1, Math.floor(m.value * PRESET_FACTORS.quick))
               : "",
           max: "",
         }));
@@ -298,7 +339,7 @@ export default function OverlayPriceCheck() {
 
   const applyRangePreset = mode => {
     setPresetMode(mode);
-    const factor = mode === "exact" ? 1 : mode === "quick" ? 0.9 : 0.8;
+    const factor = PRESET_FACTORS[mode] ?? PRESET_FACTORS.quick;
     const updated = filters.map(f => ({
       ...f,
       min:
@@ -307,8 +348,45 @@ export default function OverlayPriceCheck() {
           : f.min,
       max: "",
     }));
+    const topDps = getItemTopDps(parsedItem);
+    const nextEquipment = {
+      ...searchOptions.equipment,
+      armour:
+        Number(parsedItem?.armour) > 0
+          ? {
+              ...searchOptions.equipment.armour,
+              min: scaleMinVal(parsedItem.armour, factor),
+              max: "",
+            }
+          : searchOptions.equipment.armour,
+      evasion:
+        Number(parsedItem?.evasion) > 0
+          ? {
+              ...searchOptions.equipment.evasion,
+              min: scaleMinVal(parsedItem.evasion, factor),
+              max: "",
+            }
+          : searchOptions.equipment.evasion,
+      energyShield:
+        Number(parsedItem?.energyShield) > 0
+          ? {
+              ...searchOptions.equipment.energyShield,
+              min: scaleMinVal(parsedItem.energyShield, factor),
+              max: "",
+            }
+          : searchOptions.equipment.energyShield,
+      dps:
+        topDps > 0
+          ? {
+              ...searchOptions.equipment.dps,
+              min: scaleMinVal(topDps, factor),
+              max: "",
+            }
+          : searchOptions.equipment.dps,
+    };
+    const nextOpts = { ...searchOptions, equipment: nextEquipment };
     setFilters(updated);
-    triggerManualSearch(updated, searchOptions);
+    triggerManualSearch(updated, nextOpts);
   };
 
   const updateToolbarOption = (key, value) => {
@@ -592,8 +670,8 @@ export default function OverlayPriceCheck() {
                 renderPropRow("Energy Shield", parsedItem.energyShield, searchOptions.equipment.energyShield.enabled, searchOptions.equipment.energyShield.min, searchOptions.equipment.energyShield.max, () => toggleEquip("energyShield"), v => updateEquipVal("energyShield", "min", v), v => updateEquipVal("energyShield", "max", v))}
               {parsedItem.spiritBase !== null && game === "poe2" &&
                 renderPropRow("Spirit", parsedItem.spiritBase, searchOptions.equipment.spirit.enabled, searchOptions.equipment.spirit.min, searchOptions.equipment.spirit.max, () => toggleEquip("spirit"), v => updateEquipVal("spirit", "min", v), v => updateEquipVal("spirit", "max", v))}
-              {parsedItem.weaponDps &&
-                renderPropRow("Total DPS", parsedItem.weaponDps.totalDps, searchOptions.equipment.dps.enabled, searchOptions.equipment.dps.min, searchOptions.equipment.dps.max, () => toggleEquip("dps"), v => updateEquipVal("dps", "min", v), v => updateEquipVal("dps", "max", v))}
+              {getItemTopDps(parsedItem) > 0 &&
+                renderPropRow("Total DPS", getItemTopDps(parsedItem), searchOptions.equipment.dps.enabled, searchOptions.equipment.dps.min, searchOptions.equipment.dps.max, () => toggleEquip("dps"), v => updateEquipVal("dps", "min", v), v => updateEquipVal("dps", "max", v))}
             </div>
 
             {primaryFilters.length > 0 && (
@@ -648,6 +726,7 @@ export default function OverlayPriceCheck() {
               <div className="pk-group">
                 {[
                   { id: "exact", label: "Exact" },
+                  { id: "tight", label: "-5%" },
                   { id: "quick", label: "-10%" },
                   { id: "broad", label: "-20%" },
                 ].map(p => (

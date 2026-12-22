@@ -220,4 +220,125 @@ Stack Size: 42/5000`);
     const artifactQuery = buildTradeSearchQuery(artifact, [], { game: "poe2" });
     expect(artifactQuery.query.type).toBe("Sun Artifact");
   });
+
+  it("defaults local defense mods to unchecked on armour with top ES/Armour/Evasion but keeps ES enabled on rings", () => {
+    const defenseIndex = buildStatIndex([
+      {
+        id: "explicit",
+        entries: [
+          { id: "explicit.stat_es_pct", text: "#% increased Energy Shield" },
+          { id: "explicit.stat_es_flat", text: "+# to maximum Energy Shield" },
+          { id: "explicit.stat_ar_ev", text: "#% increased Armour and Evasion" },
+          { id: "explicit.stat_ms", text: "#% increased Movement Speed" },
+          { id: "explicit.stat_life", text: "+# to maximum Life" },
+        ],
+      },
+    ]);
+
+    const esBoots = parseClipboardItemText(`Item Class: Boots
+Rarity: Rare
+Spirit Stride
+Expert Silk Slippers
+--------
+Energy Shield: 287 (augmented)
+--------
+Item Level: 81
+--------
+34% increased Energy Shield
++54 to maximum Energy Shield
+30% increased Movement Speed`);
+
+    const bootMatches = matchItemModsToStats(esBoots, defenseIndex);
+    const esPct = bootMatches.find(m => m.statId === "explicit.stat_es_pct");
+    const esFlat = bootMatches.find(m => m.statId === "explicit.stat_es_flat");
+    const ms = bootMatches.find(m => m.statId === "explicit.stat_ms");
+    expect(esPct).toMatchObject({ enabled: false, isLocalDefense: true });
+    expect(esFlat).toMatchObject({ enabled: false, isLocalDefense: true });
+    expect(ms).toMatchObject({ enabled: true, isLocalDefense: false });
+
+    const hybridChest = parseClipboardItemText(`Item Class: Body Armours
+Rarity: Rare
+Vortex Shell
+Expert Brigandine
+--------
+Armour: 420 (augmented)
+Evasion Rating: 390 (augmented)
+--------
+Item Level: 80
+--------
+60% increased Armour and Evasion
++95 to maximum Life`);
+
+    const chestMatches = matchItemModsToStats(hybridChest, defenseIndex);
+    expect(chestMatches.find(m => m.statId === "explicit.stat_ar_ev")).toMatchObject({
+      enabled: false,
+      isLocalDefense: true,
+    });
+    expect(chestMatches.find(m => m.statId === "explicit.stat_life")).toMatchObject({
+      enabled: true,
+    });
+
+    const esRing = parseClipboardItemText(`Item Class: Rings
+Rarity: Rare
+Mind Loop
+Sapphire Ring
+--------
+Item Level: 80
+--------
++54 to maximum Energy Shield`);
+
+    const ringMatches = matchItemModsToStats(esRing, defenseIndex);
+    expect(ringMatches.find(m => m.statId === "explicit.stat_es_flat")).toMatchObject({
+      enabled: true,
+      isLocalDefense: false,
+    });
+  });
+
+  it("defaults local weapon damage mods to unchecked on weapons with top DPS", () => {
+    const weaponIndex = buildStatIndex([
+      {
+        id: "explicit",
+        entries: [
+          { id: "explicit.stat_phys_pct", text: "#% increased Physical Damage" },
+          { id: "explicit.stat_add_phys", text: "Adds # to # Physical Damage" },
+          { id: "explicit.stat_add_fire", text: "Adds # to # Fire Damage" },
+          { id: "explicit.stat_crit", text: "+#% to Critical Damage Bonus" },
+        ],
+      },
+    ]);
+
+    const bow = parseClipboardItemText(`Item Class: Bows
+Rarity: Rare
+Bramble Horn
+Expert Dualstring Bow
+--------
+Physical Damage: 110-210 (augmented)
+Elemental Damage: 20-40 (augmented)
+Attacks per Second: 1.50
+--------
+Item Level: 82
+--------
+120% increased Physical Damage
+Adds 15 to 28 Physical Damage
+Adds 20 to 40 Fire Damage
++32% to Critical Damage Bonus`);
+
+    const matches = matchItemModsToStats(bow, weaponIndex);
+    expect(matches.find(m => m.statId === "explicit.stat_phys_pct")).toMatchObject({
+      enabled: false,
+      isLocalWeaponDamage: true,
+    });
+    expect(matches.find(m => m.statId === "explicit.stat_add_phys")).toMatchObject({
+      enabled: false,
+      isLocalWeaponDamage: true,
+    });
+    expect(matches.find(m => m.statId === "explicit.stat_add_fire")).toMatchObject({
+      enabled: false,
+      isLocalWeaponDamage: true,
+    });
+    expect(matches.find(m => m.statId === "explicit.stat_crit")).toMatchObject({
+      enabled: true,
+      isLocalWeaponDamage: false,
+    });
+  });
 });
