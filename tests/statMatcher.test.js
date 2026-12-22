@@ -150,7 +150,7 @@ Item Level: 73
     expect(query.query.filters.equipment_filters.filters.es).toEqual({ min: 90 });
   });
 
-  it("matches implicit mods and attaches tier badges (IMP/P3)", () => {
+  it("matches implicit mods and attaches tier badges (IMP/P3) and roll ranges", () => {
     const index = buildStatIndex(MOCK_STATS_RESPONSE);
     const item = parseClipboardItemText(`Item Class: Rings
 Rarity: Rare
@@ -159,14 +159,28 @@ Prismatic Ring
 --------
 Item Level: 81
 --------
-+8% to all Elemental Resistances (implicit)
++8(7-10)% to all Elemental Resistances (implicit)
 --------
 { Prefix Modifier "Athlete's" (Tier: 3) }
-+64 to maximum Life`);
++64(60-69) to maximum Life`);
 
     const matched = matchItemModsToStats(item, index);
-    expect(matched.some(m => m.statId === "implicit.stat_2901986750" && m.tier === "IMP")).toBe(true);
-    expect(matched.some(m => m.statId === "explicit.stat_3299347043" && m.tier === "P3")).toBe(true);
+    expect(
+      matched.some(
+        m =>
+          m.statId === "implicit.stat_2901986750" &&
+          m.tier === "IMP" &&
+          m.rollRange === "(7-10)"
+      )
+    ).toBe(true);
+    expect(
+      matched.some(
+        m =>
+          m.statId === "explicit.stat_3299347043" &&
+          m.tier === "P3" &&
+          m.rollRange === "(60-69)"
+      )
+    ).toBe(true);
   });
 
   it("leaves mod filters unchecked by default for Unique items so base price loads immediately", () => {

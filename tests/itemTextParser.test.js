@@ -217,6 +217,10 @@ Adds 8(6-9) to 17(14-18) [Physical|Physical] Damage to [Attack|Attacks]
     expect(parsed.modTiers["Adds 8 to 17 Physical Damage to Attacks"]).toBe("P4");
     expect(parsed.modTiers["+14% to all Elemental Resistances"]).toBe("S1");
     expect(parsed.modTiers["+34% to Lightning Resistance"]).toBe("S2");
+    expect(parsed.modRollRanges["+22% to Fire Resistance"]).toBe("(20-30)");
+    expect(parsed.modRollRanges["Adds 8 to 17 Physical Damage to Attacks"]).toBe("(6-9 / 14-18)");
+    expect(parsed.modRollRanges["+14% to all Elemental Resistances"]).toBe("(12-16)");
+    expect(parsed.modRollRanges["+34% to Lightning Resistance"]).toBe("(31-35)");
     expect(parsed.totalEleRes).toBe(98);
   });
 

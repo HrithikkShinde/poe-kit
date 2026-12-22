@@ -31,6 +31,19 @@ const decodeJwtExpMs = token => {
   }
 };
 
+const INLINE_ROLL_RANGE_RE =
+  /(\d+(?:\.\d+)?)\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*(?:-|–|to)\s*([+-]?\d+(?:\.\d+)?)\s*\)/gi;
+
+export const extractModRollRange = raw => {
+  if (typeof raw !== "string" || !raw) return null;
+  const ranges = [];
+  for (const match of raw.matchAll(INLINE_ROLL_RANGE_RE)) {
+    ranges.push(`${match[2]}-${match[3]}`);
+  }
+  if (ranges.length === 0) return null;
+  return `(${ranges.join(" / ")})`;
+};
+
 export const cleanPoe2ModText = raw => {
   if (typeof raw !== "string") return "";
   return raw
@@ -38,10 +51,7 @@ export const cleanPoe2ModText = raw => {
     .replace(/\[([^\]|]+)\|([^\]]+)\]/g, "$2")
     .replace(/\[([^\]]+)\]/g, "$1")
     // Inline Ctrl+Alt+C roll ranges: +22(20-30)% -> +22%, 8(6-9) -> 8
-    .replace(
-      /(\d+(?:\.\d+)?)\s*\(\s*[+-]?\d+(?:\.\d+)?\s*(?:-|–|to)\s*[+-]?\d+(?:\.\d+)?\s*\)/gi,
-      "$1"
-    )
+    .replace(INLINE_ROLL_RANGE_RE, "$1")
     .replace(/\s+/g, " ")
     .trim();
 };

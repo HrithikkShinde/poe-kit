@@ -72,16 +72,16 @@ export const createOverlayController = ({ preloadPath, rendererHtmlPath }) => {
     const display = screen.getDisplayNearestPoint(pt);
     const area = display.workArea;
 
-    // Position slightly to the right of cursor, clamped inside screen bounds
-    const desiredX = pt.x + 24;
-    const desiredY = pt.y - 60;
+    // Center the overlay in the active display's workArea, clamped inside bounds
+    const centeredX = area.x + (area.width - OVERLAY_WIDTH) / 2;
+    const centeredY = area.y + (area.height - OVERLAY_HEIGHT) / 2;
     const clampedX = Math.max(
-      area.x + 12,
-      Math.min(desiredX, area.x + area.width - OVERLAY_WIDTH - 12)
+      area.x,
+      Math.min(centeredX, area.x + Math.max(0, area.width - OVERLAY_WIDTH))
     );
     const clampedY = Math.max(
-      area.y + 12,
-      Math.min(desiredY, area.y + area.height - OVERLAY_HEIGHT - 12)
+      area.y,
+      Math.min(centeredY, area.y + Math.max(0, area.height - OVERLAY_HEIGHT))
     );
 
     win.setBounds({

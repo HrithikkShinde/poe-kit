@@ -103,7 +103,7 @@ export default function OverlayPriceCheck() {
   const [presetMode, setPresetMode] = useState("quick");
   const [showHiddenMods, setShowHiddenMods] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [expandedRow, setExpandedRow] = useState(null);
+  const [previewIdx, setPreviewIdx] = useState(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -113,12 +113,18 @@ export default function OverlayPriceCheck() {
   leaguesRef.current = leagues;
   const gameRef = useRef(game);
   gameRef.current = game;
+  const previewIdxRef = useRef(previewIdx);
+  previewIdxRef.current = previewIdx;
   const leaguesReadyRef = useRef(null);
 
   useEffect(() => {
     const onKeyDown = e => {
       if (e.key === "Escape") {
-        window.poeApi.hideOverlay();
+        if (previewIdxRef.current !== null) {
+          setPreviewIdx(null);
+        } else {
+          window.poeApi.hideOverlay();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -154,7 +160,7 @@ export default function OverlayPriceCheck() {
     setLoading(true);
     setErrorMsg("");
     setStatusNote("");
-    setExpandedRow(null);
+    setPreviewIdx(null);
     try {
       const res = await window.poeApi.runPriceCheck({
         game: targetGame,
@@ -180,7 +186,7 @@ export default function OverlayPriceCheck() {
       setStatusNote("");
       setShowHiddenMods(false);
       setShowDetails(false);
-      setExpandedRow(null);
+      setPreviewIdx(null);
       setPresetMode("quick");
       try {
         const prep = await window.poeApi.parsePriceCheck({
@@ -376,8 +382,10 @@ export default function OverlayPriceCheck() {
     </div>
   );
 
-  const renderModRow = f => (
-    <div key={f.statId} className="pk-filter-row">
+  const renderModRow = f => {
+    const rollRange = f.rollRange || f.range || parsedItem?.modRollRanges?.[f.text] || null;
+    return (
+    <div key={f.statId || `${f.text}-${f._idx}`} className="pk-filter-row">
       <button
         type="button"
         onClick={() =>
@@ -386,9 +394,10 @@ export default function OverlayPriceCheck() {
           )
         }
         className={`pk-mod-btn${f.isPseudo ? " pseudo" : ""}${f.enabled ? " on" : ""}`}
-        title={f.text}
+        title={rollRange ? `${f.text} ${rollRange}` : f.text}
       >
         {f.tier && <span className={`pk-tier ${tierClass(f.tier)}`}>{f.tier}</span>}
+        {rollRange && <span className="pk-roll-range">{rollRange}</span>}
         <span className="pk-mod-text">{f.text}</span>
       </button>
       <input
@@ -422,12 +431,16 @@ export default function OverlayPriceCheck() {
         className="pk-num"
       />
     </div>
-  );
+    );
+  };
 
   const hasBreakdown =
     result &&
     ((result.prediction.histogram?.length || 0) > 1 ||
       (result.prediction.drivers?.length || 0) > 0);
+
+  const previewComp =
+    previewIdx !== null ? result?.prediction?.comparables?.[previewIdx] ?? null : null;
 
   return (
     <div className={`pk-shell ${game}`}>
@@ -726,14 +739,14 @@ export default function OverlayPriceCheck() {
                 <div className="pk-empty">No listings match. Try -20% or Any Currency.</div>
               ) : (
                 result.prediction.comparables.map((comp, idx) => {
-                  const isExpanded = expandedRow === idx;
+                  const isPreviewed = previewIdx === idx;
                   return (
-                    <div key={comp.itemHash || idx} className={`pk-row-wrap${isExpanded ? " expanded" : ""}`}>
+                    <div key={comp.itemHash || idx} className={`pk-row-wrap${isPreviewed ? " expanded" : ""}`}>
                       <div className="pk-trow">
                         <button
                           type="button"
-                          className={`pk-icon-btn${isExpanded ? " active" : ""}`}
-                          onClick={() => setExpandedRow(isExpanded ? null : idx)}
+                          className={`pk-icon-btn${isPreviewed ? " active" : ""}`}
+                          onClick={() => setPreviewIdx(isPreviewed ? null : idx)}
                           title="Inspect mods & comparison"
                         >
                           <Icon path={ICONS.eye} size={12} />
@@ -762,27 +775,6 @@ export default function OverlayPriceCheck() {
                           )}
                         </div>
                       </div>
-
-                      {isExpanded && (
-                        <div className="pk-row-detail">
-                          <div className="pk-detail-title" style={{ color: getRarityColor(comp.frameType) }}>
-                            {comp.itemTitle}
-                          </div>
-                          {(comp.diff.better.length > 0 || comp.diff.worse.length > 0) && (
-                            <div className="pk-detail-diffs">
-                              {comp.diff.better.map((b, bi) => (
-                                <span key={`b-${bi}`} className="pk-driver up">Yours: {b}</span>
-                              ))}
-                              {comp.diff.worse.map((w, wi) => (
-                                <span key={`w-${wi}`} className="pk-driver down">{w}</span>
-                              ))}
-                            </div>
-                          )}
-                          {(comp.mods || []).slice(0, 7).map((m, mi) => (
-                            <div key={mi} className="pk-detail-mod">{m}</div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   );
                 })
@@ -791,6 +783,90 @@ export default function OverlayPriceCheck() {
           </>
         ) : null}
       </div>
+
+      {previewComp && (
+        <div
+          className="pk-preview-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewComp.itemTitle || "Listing preview"}
+          onClick={() => setPreviewIdx(null)}
+        >
+          <div className="pk-preview-modal" onClick={e => e.stopPropagation()}>
+            <div className="pk-preview-header">
+              <div className="pk-preview-title" style={{ color: getRarityColor(previewComp.frameType) }}>
+                {previewComp.itemTitle}
+              </div>
+              <button
+                type="button"
+                className="pk-icon-btn"
+                onClick={() => setPreviewIdx(null)}
+                title="Close preview"
+                aria-label="Close preview"
+              >
+                <Icon path={ICONS.close} size={13} />
+              </button>
+            </div>
+
+            <div className="pk-preview-meta">
+              <InlinePrice
+                amount={previewComp.priceAmount}
+                currency={previewComp.priceCurrency}
+                currencyMap={currencyMap}
+              />
+              <span>iLvl {previewComp.ilvl ?? "—"}</span>
+              <span className="pk-seller">{previewComp.seller || "Unknown"}</span>
+              <span className="pk-age">{formatAge(previewComp.indexed)}</span>
+            </div>
+
+            {(previewComp.diff?.better?.length > 0 || previewComp.diff?.worse?.length > 0) && (
+              <div className="pk-detail-diffs">
+                {previewComp.diff.better.map((b, bi) => (
+                  <span key={`b-${bi}`} className="pk-driver up">Yours: {b}</span>
+                ))}
+                {previewComp.diff.worse.map((w, wi) => (
+                  <span key={`w-${wi}`} className="pk-driver down">{w}</span>
+                ))}
+              </div>
+            )}
+
+            <div className="pk-preview-mods">
+              {(previewComp.mods || []).length === 0 ? (
+                <div className="pk-empty">No modifiers listed.</div>
+              ) : (
+                (previewComp.mods || []).map((m, mi) => (
+                  <div key={mi} className="pk-detail-mod">{m}</div>
+                ))
+              )}
+            </div>
+
+            {(previewComp.hideoutToken || previewComp.whisperMessage) && (
+              <div className="pk-preview-actions">
+                {previewComp.hideoutToken && (
+                  <button
+                    type="button"
+                    className="pk-preview-action gold"
+                    onClick={() => handleTravelHideout(previewComp)}
+                  >
+                    <Icon path={ICONS.home} size={12} />
+                    <span>Hideout</span>
+                  </button>
+                )}
+                {previewComp.whisperMessage && (
+                  <button
+                    type="button"
+                    className="pk-preview-action"
+                    onClick={() => handleCopyWhisper(previewComp)}
+                  >
+                    <Icon path={ICONS.copy} size={12} />
+                    <span>Copy Whisper</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -62,5 +62,8 @@
     "vite": "^6.0.7",
     "vitest": "^3.0.4",
     "wait-on": "^8.0.2"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
   }
 }

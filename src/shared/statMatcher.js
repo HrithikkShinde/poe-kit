@@ -186,6 +186,7 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
       value: avgVal,
       weight,
       tier,
+      rollRange: parsedItem.modRollRanges?.[modText] || null,
       modType,
       enabled: !isIndividualEleRes && modType !== "implicit" && modType !== "enchant",
       isPseudo: false,

@@ -1,5 +1,5 @@
 import { GAMES } from "./constants.js";
-import { cleanPoe2ModText } from "./itemParser.js";
+import { cleanPoe2ModText, extractModRollRange } from "./itemParser.js";
 
 const POE2_ITEM_CLASSES = new Set([
   "tablet",
@@ -269,6 +269,7 @@ export const parseClipboardItemText = rawText => {
   const explicitMods = [];
   const craftedMods = [];
   const modTiers = {};
+  const modRollRanges = {};
 
   for (let sIdx = 1; sIdx < sections.length; sIdx += 1) {
     const lines = sections[sIdx];
@@ -352,7 +353,11 @@ export const parseClipboardItemText = rawText => {
 
       if (isNoiseLine(line)) continue;
 
+      const rollRange = extractModRollRange(line);
       const cleanMod = stripModTag(line);
+      if (rollRange) { 
+        modRollRanges[cleanMod] = rollRange;
+      }
       if (/\(enchant\)$/i.test(line) || hasEnchantTag) {
         enchantMods.push(cleanMod);
         pendingTier = null;
@@ -426,6 +431,7 @@ export const parseClipboardItemText = rawText => {
     explicitMods,
     craftedMods,
     modTiers,
+    modRollRanges,
     mods: allMods,
     emptyPrefixes,
     emptySuffixes,
@@ -452,9 +458,13 @@ export const itemFromLiveListing = listingItem => {
   const rarity = rarityMap[listingItem?.frameType] || "Rare";
 
   const modTiers = {};
+  const modRollRanges = {};
   if (Array.isArray(listingItem?.explicitModsDetailed)) {
     for (const m of listingItem.explicitModsDetailed) {
       if (m?.text && m?.tier) modTiers[m.text] = m.tier;
+      if (m?.text && (m?.rollRange || m?.range)) {
+        modRollRanges[m.text] = m.rollRange || m.range;
+      }
     }
   }
 
@@ -476,6 +486,7 @@ export const itemFromLiveListing = listingItem => {
       : mods,
     craftedMods: listingItem?.craftedMods || [],
     modTiers,
+    modRollRanges,
     mods,
     emptyPrefixes: listingItem?.emptyPrefixes ?? null,
     emptySuffixes: listingItem?.emptySuffixes ?? null,

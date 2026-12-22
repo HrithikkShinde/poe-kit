@@ -136,4 +136,41 @@ describe("createOverlayController Escape shortcut", () => {
     expect(browserWindowCalls[0].hide).toHaveBeenCalled();
     expect(globalShortcutMock.registered.has("Escape")).toBe(false);
   });
+
+  it("centers the overlay window in the active display workArea regardless of cursor position", () => {
+    const controller = createOverlayController({
+      preloadPath: "preload.js",
+      rendererHtmlPath: "index.html",
+    });
+    // Cursor near bottom-right corner on 1920x1080 workArea
+    controller.showAtCursor({ id: 9 }, { x: 1850, y: 1020 });
+    expect(browserWindowCalls[0].setBounds).toHaveBeenCalledWith({
+      x: Math.round((1920 - 475) / 2),
+      y: Math.round((1080 - 630) / 2),
+      width: 475,
+      height: 630,
+    });
+  });
+
+  it("centers the overlay window on a secondary offset display workArea", () => {
+    const originalGetDisplay = screenMock.getDisplayNearestPoint;
+    screenMock.getDisplayNearestPoint = () => ({
+      workArea: { x: 1920, y: 40, width: 2560, height: 1400 },
+    });
+    try {
+      const controller = createOverlayController({
+        preloadPath: "preload.js",
+        rendererHtmlPath: "index.html",
+      });
+      controller.showAtCursor({ id: 10 }, { x: 2000, y: 100 });
+      expect(browserWindowCalls[0].setBounds).toHaveBeenCalledWith({
+        x: Math.round(1920 + (2560 - 475) / 2),
+        y: Math.round(40 + (1400 - 630) / 2),
+        width: 475,
+        height: 630,
+      });
+    } finally {
+      screenMock.getDisplayNearestPoint = originalGetDisplay;
+    }
+  });
 });
