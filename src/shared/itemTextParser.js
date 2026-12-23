@@ -263,6 +263,29 @@ export const detectDangerousMapMods = (itemClass, allMods) => {
   return found;
 };
 
+export const computeRollPct = (value, rollRange) => {
+  if (!rollRange || !Number.isFinite(Number(value))) return null;
+  const ranges = [...String(rollRange).matchAll(/(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)/g)];
+  if (ranges.length === 0) return null;
+  const avgMin = ranges.reduce((s, m) => s + Number(m[1]), 0) / ranges.length;
+  const avgMax = ranges.reduce((s, m) => s + Number(m[2]), 0) / ranges.length;
+  if (!Number.isFinite(avgMin) || !Number.isFinite(avgMax)) return null;
+  if (avgMin === avgMax) return 100;
+  const pct = Math.round(((Number(value) - avgMin) / (avgMax - avgMin)) * 100);
+  return Math.max(0, Math.min(100, pct));
+};
+
+export const getAffixCaps = (itemClass, rarity) => {
+  if (rarity === "Magic") return { maxP: 1, maxS: 1 };
+  if (rarity === "Rare") {
+    if (/jewel|tablet/i.test(String(itemClass || ""))) {
+      return { maxP: 2, maxS: 2 };
+    }
+    return { maxP: 3, maxS: 3 };
+  }
+  return { maxP: 0, maxS: 0 };
+};
+
 const stripModTag = line =>
   cleanPoe2ModText(
     String(line || "")
@@ -339,6 +362,9 @@ export const parseClipboardItemText = rawText => {
   let areaLevel = null;
   let reqLevel = null;
   let corrupted = false;
+  let mirrored = false;
+  let unmodifiable = false;
+  let sanctified = false;
   let armour = null;
   let evasion = null;
   let energyShield = null;
@@ -353,11 +379,13 @@ export const parseClipboardItemText = rawText => {
   const enchantMods = [];
   const implicitMods = [];
   const fracturedMods = [];
+  const desecratedMods = [];
   const explicitMods = [];
   const craftedMods = [];
   const expeditionFactions = [];
   const modTiers = {};
   const modRollRanges = {};
+  const modRollPcts = {};
 
   for (let sIdx = 1; sIdx < sections.length; sIdx += 1) {
     const lines = sections[sIdx];
@@ -415,6 +443,18 @@ export const parseClipboardItemText = rawText => {
         corrupted = true;
         continue;
       }
+      if (/^Mirrored$/i.test(line)) {
+        mirrored = true;
+        continue;
+      }
+      if (/^Unmodifiable$/i.test(line)) {
+        unmodifiable = true;
+        continue;
+      }
+      if (/^Sanctified$/i.test(line)) {
+        sanctified = true;
+        continue;
+      }
       const arM = line.match(/^Armour:\s*(\d+)/i);
       if (arM) {
         armour = Number(arM[1]);
@@ -457,8 +497,17 @@ export const parseClipboardItemText = rawText => {
 
       const rollRange = extractModRollRange(line);
       const cleanMod = stripModTag(line);
-      if (rollRange) { 
+      if (rollRange) {
         modRollRanges[cleanMod] = rollRange;
+        const nums = cleanMod.match(/-?\d+(?:\.\d+)?/g);
+        if (nums && nums.length > 0) {
+          const parsedNums = nums.map(Number).filter(Number.isFinite);
+          if (parsedNums.length > 0) {
+            const avgVal = parsedNums.reduce((a, b) => a + b, 0) / parsedNums.length;
+            const pct = computeRollPct(avgVal, rollRange);
+            if (pct !== null) modRollPcts[cleanMod] = pct;
+          }
+        }
       }
       if (/\(enchant\)$/i.test(line) || hasEnchantTag) {
         enchantMods.push(cleanMod);
@@ -469,6 +518,10 @@ export const parseClipboardItemText = rawText => {
       } else if (/\(fractured\)$/i.test(line)) {
         fracturedMods.push(cleanMod);
         if (pendingTier) modTiers[cleanMod] = pendingTier;
+      } else if (/\(desecrated\)$/i.test(line)) {
+        desecratedMods.push(cleanMod);
+        modTiers[cleanMod] = pendingTier || "DESC";
+        pendingTier = null;
       } else if (/\(crafted\)$/i.test(line)) {
         craftedMods.push(cleanMod);
         modTiers[cleanMod] = "CRAFT";
@@ -484,18 +537,24 @@ export const parseClipboardItemText = rawText => {
     ...enchantMods,
     ...implicitMods,
     ...fracturedMods,
+    ...desecratedMods,
     ...explicitMods,
     ...craftedMods,
   ];
   const summary = extractSummaryFeaturesFromMods(allMods);
 
-  const emptyPrefixes =
-    rarity === "Rare" && (prefixCount > 0 || suffixCount > 0)
-      ? Math.max(0, 3 - prefixCount)
+  const isUnmodifiable = corrupted || mirrored || unmodifiable || sanctified;
+  const { maxP, maxS } = getAffixCaps(itemClass, rarity);
+  const hasAffixData = maxP > 0 && (prefixCount > 0 || suffixCount > 0);
+  const emptyPrefixes = isUnmodifiable
+    ? 0
+    : hasAffixData
+      ? Math.max(0, maxP - prefixCount)
       : null;
-  const emptySuffixes =
-    rarity === "Rare" && (prefixCount > 0 || suffixCount > 0)
-      ? Math.max(0, 3 - suffixCount)
+  const emptySuffixes = isUnmodifiable
+    ? 0
+    : hasAffixData
+      ? Math.max(0, maxS - suffixCount)
       : null;
 
   const weaponDps =
@@ -531,6 +590,9 @@ export const parseClipboardItemText = rawText => {
     areaLevel,
     reqLevel,
     corrupted,
+    mirrored,
+    unmodifiable,
+    sanctified,
     armour,
     evasion,
     energyShield,
@@ -544,10 +606,12 @@ export const parseClipboardItemText = rawText => {
     enchantMods,
     implicitMods,
     fracturedMods,
+    desecratedMods,
     explicitMods,
     craftedMods,
     modTiers,
     modRollRanges,
+    modRollPcts,
     mods: allMods,
     emptyPrefixes,
     emptySuffixes,

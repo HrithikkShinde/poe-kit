@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import OverlayPriceCheck from "../src/renderer/components/OverlayPriceCheck.jsx";
@@ -50,6 +50,7 @@ beforeEach(() => {
     overlayReady: vi.fn().mockResolvedValue(null),
     hideOverlay: vi.fn(),
     setOverlayCompareCount: vi.fn(),
+    copyToClipboard: vi.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -340,4 +341,137 @@ test("auto-enables top Energy Shield over local ES mods and applies -5% toleranc
   const exactCall = runPriceCheck.mock.calls[runPriceCheck.mock.calls.length - 1][0];
   expect(exactCall.searchOptions.equipment.energyShield.min).toBe(287);
   expect(exactCall.customFilters.find(f => f.statId === "explicit.stat_ms").min).toBe(30);
+});
+
+test("supports one-click copy price, display currency switcher, roll %, includedIn hint, Base preset, and exact mod toggle", async () => {
+  parsePriceCheck.mockResolvedValueOnce({
+    game: "poe2",
+    parsedItem: {
+      itemTitle: "Spirit Stride Expert Silk Slippers",
+      baseType: "Expert Silk Slippers",
+      rarity: "Rare",
+      ilvl: 82,
+      energyShield: 287,
+      armour: null,
+      evasion: null,
+      reqLevel: 72,
+      spiritBase: null,
+      weaponDps: null,
+    },
+    matchedStats: [
+      {
+        statId: "implicit.stat_imp",
+        text: "+10% to Cold Resistance",
+        value: 10,
+        enabled: false,
+        weight: 60,
+        tier: "IMP",
+        modType: "implicit",
+      },
+      {
+        statId: "fractured.stat_ms",
+        exactStatId: "fractured.stat_ms",
+        explicitStatId: "explicit.stat_ms",
+        text: "30% increased Movement Speed",
+        value: 30,
+        enabled: true,
+        weight: 95,
+        tier: "FRAC",
+        modType: "fractured",
+        rollRange: "(25-35)",
+        rollPct: 50,
+      },
+      {
+        statId: "explicit.stat_es_pct",
+        text: "34% increased Energy Shield",
+        value: 34,
+        enabled: false,
+        weight: 85,
+        modType: "explicit",
+        isLocalDefense: true,
+        includedIn: "Included in Energy Shield",
+      },
+    ],
+  });
+
+  runPriceCheck.mockResolvedValue({
+    total: 12,
+    rates: { exalted: 1, chaos: 3, divine: 120 },
+    prediction: {
+      fair: { amount: 2, currency: "divine", display: "2 divine", baseAmount: 240 },
+      low: { amount: 1.5, currency: "divine", display: "1.5 divine", baseAmount: 180 },
+      high: { amount: 2.5, currency: "divine", display: "2.5 divine", baseAmount: 300 },
+      confidence: "High",
+      histogram: [],
+      drivers: [],
+      comparables: [],
+    },
+  });
+
+  render(React.createElement(OverlayPriceCheck));
+  await act(async () => {
+    await triggerHandler({ rawText: "copy" });
+  });
+
+  // Roll % and includedIn hint badge rendered
+  expect(screen.getByText("50%")).toBeInTheDocument();
+  expect(screen.getByText("Included in Energy Shield")).toBeInTheDocument();
+
+  // One-click copy price copies ~b/o 2 divine and displays Copied!
+  const copyBtn = screen.getByTitle("Click to copy ~b/o price");
+  await act(async () => {
+    copyBtn.click();
+  });
+  expect(window.poeApi.copyToClipboard).toHaveBeenCalledWith("~b/o 2 divine");
+  expect(screen.getByText("Copied!")).toBeInTheDocument();
+
+  // Switch display currency to Exalted -> 240 exalted, copy copies ~b/o 240 exalted
+  const currSelect = screen.getByLabelText("Display currency");
+  await act(async () => {
+    fireEvent.change(currSelect, { target: { value: "exalted" } });
+  });
+  expect(screen.getByText("240×")).toBeInTheDocument();
+  await act(async () => {
+    copyBtn.click();
+  });
+  expect(window.poeApi.copyToClipboard).toHaveBeenCalledWith("~b/o 240 exalted");
+
+  // Exact Mod Types toggle switches to Match as Explicit and passes exactModTypes: false
+  const modTypeBtn = screen.getByRole("button", { name: "Exact Mod Types" });
+  await act(async () => {
+    modTypeBtn.click();
+  });
+  expect(screen.getByRole("button", { name: "Match as Explicit" })).toBeInTheDocument();
+  expect(runPriceCheck.mock.calls[runPriceCheck.mock.calls.length - 1][0].searchOptions.exactModTypes).toBe(false);
+
+  // Crafting Base preset enables ilvl + forceBaseType + implicit/fractured and disables explicit/equipment
+  await act(async () => {
+    screen.getByRole("button", { name: "Base" }).click();
+  });
+  const baseCall = runPriceCheck.mock.calls[runPriceCheck.mock.calls.length - 1][0];
+  expect(baseCall.searchOptions.forceBaseType).toBe(true);
+  expect(baseCall.searchOptions.ilvl.enabled).toBe(true);
+  expect(baseCall.searchOptions.equipment.energyShield.enabled).toBe(false);
+  expect(baseCall.customFilters.find(f => f.statId === "implicit.stat_imp").enabled).toBe(true);
+  expect(baseCall.customFilters.find(f => f.statId === "fractured.stat_ms").enabled).toBe(true);
+  expect(baseCall.customFilters.find(f => f.statId === "explicit.stat_es_pct").enabled).toBe(false);
+});
+
+test("shows live 429 rate-limit countdown banner instead of raw error dump", async () => {
+  vi.useFakeTimers();
+  try {
+    runPriceCheck.mockRejectedValueOnce(new Error("HTTP 429 Too Many Requests (Retry-After: 5)"));
+    render(React.createElement(OverlayPriceCheck));
+    await act(async () => {
+      await triggerHandler({ rawText: "copy" });
+    });
+
+    expect(screen.getByText("Rate limited — retry in 5s")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByText("Rate limited — retry in 3s")).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

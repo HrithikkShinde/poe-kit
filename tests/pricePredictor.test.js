@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   normalizePriceToBase,
   formatBasePrice,
+  formatPriceInCurrency,
+  formatCopyPriceString,
   compareItemToListing,
   predictMarketPrice,
 } from "../src/shared/pricePredictor.js";
@@ -99,5 +101,32 @@ describe("pricePredictor", () => {
     expect(prediction.histogram.some(b => b.isMedianBucket)).toBe(true);
     expect(Array.isArray(prediction.drivers)).toBe(true);
     expect(prediction.drivers.some(d => d.impact === "up" && /Ele Res/i.test(d.label))).toBe(true);
+  });
+
+  it("converts estimates into target display currencies and formats ~b/o copy strings", () => {
+    expect(formatPriceInCurrency(240, "exalted", "poe2", poe2Rates)).toEqual({
+      amount: 240,
+      currency: "exalted",
+      display: "240 exalted",
+    });
+    expect(formatPriceInCurrency(240, "chaos", "poe2", poe2Rates)).toEqual({
+      amount: 80,
+      currency: "chaos",
+      display: "80 chaos",
+    });
+    expect(formatPriceInCurrency(240, "divine", "poe2", poe2Rates)).toEqual({
+      amount: 2,
+      currency: "divine",
+      display: "2 divine",
+    });
+    expect(formatPriceInCurrency(240, "auto", "poe2", poe2Rates)).toEqual({
+      amount: 2,
+      currency: "divine",
+      display: "2 divine",
+    });
+
+    expect(formatCopyPriceString(14.7, "exalted")).toBe("~b/o 15 exalted");
+    expect(formatCopyPriceString(2.34, "divine")).toBe("~b/o 2.3 divine");
+    expect(formatCopyPriceString(2.0, "divine")).toBe("~b/o 2 divine");
   });
 });

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { computeRollPct } from "../../shared/itemTextParser.js";
+import { formatCopyPriceString, formatPriceInCurrency } from "../../shared/pricePredictor.js";
 import { getItemLocalDefenseTypes, getItemTopDps } from "../../shared/statMatcher.js";
 import { getRarityColor } from "../theme.js";
 import "./overlay.css";
@@ -85,6 +87,30 @@ const PRESET_FACTORS = {
 const scaleMinVal = (val, factor) =>
   Number.isFinite(val) && val > 0 ? Math.max(1, Math.floor(val * factor)) : "";
 
+const parseRateLimitSeconds = err => {
+  const msg = String(err?.message || err || "");
+  if (!/429|rate.?limit|too many requests/i.test(msg)) return null;
+  const match =
+    msg.match(/retry[- ]after[:\s]+(\d+)/i) ||
+    msg.match(/(\d+)\s*(?:s|sec|second)/i);
+  const secs = match ? Number(match[1]) : 10;
+  return Number.isFinite(secs) && secs > 0 ? secs : 10;
+};
+
+const resolveDisplayedPrice = (entry, targetCurrency, game, rates) => {
+  if (!entry) return null;
+  if (!targetCurrency || targetCurrency === "auto") return entry;
+  let baseAmt = Number(entry.baseAmount);
+  if (!Number.isFinite(baseAmt)) {
+    const amt = Number(entry.amount);
+    if (!Number.isFinite(amt)) return entry;
+    const curKey = String(entry.currency || "").toLowerCase();
+    const rate = rates?.[curKey];
+    baseAmt = Number.isFinite(rate) && rate > 0 ? amt * rate : amt;
+  }
+  return formatPriceInCurrency(baseAmt, targetCurrency, game, rates);
+};
+
 const buildDefaultSearchOptions = (item, targetGame, matchedStats = [], factor = 0.9) => {
   const isUnique = item?.rarity === "Unique";
   const localDefTypes = getItemLocalDefenseTypes(item, matchedStats);
@@ -101,6 +127,8 @@ const buildDefaultSearchOptions = (item, targetGame, matchedStats = [], factor =
         ? item.rarity.toLowerCase()
         : "any",
     corrupted: item?.corrupted ? "true" : "any",
+    forceBaseType: false,
+    exactModTypes: true,
     ilvl: { enabled: false, min: item?.ilvl ?? "", max: "" },
     reqLevel: { enabled: false, min: "", max: item?.reqLevel ?? "" },
     equipment: {
@@ -186,6 +214,9 @@ export default function OverlayPriceCheck() {
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [statusNote, setStatusNote] = useState("");
+  const [displayCurrency, setDisplayCurrency] = useState("auto");
+  const [copiedPrice, setCopiedPrice] = useState(false);
+  const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
 
   const leaguesRef = useRef(leagues);
   leaguesRef.current = leagues;
@@ -194,6 +225,21 @@ export default function OverlayPriceCheck() {
   const inspectedKeysRef = useRef(inspectedKeys);
   inspectedKeysRef.current = inspectedKeys;
   const leaguesReadyRef = useRef(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (rateLimitSeconds <= 0) return undefined;
+    const id = setInterval(() => {
+      setRateLimitSeconds(prev => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [rateLimitSeconds > 0]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = e => {
@@ -237,6 +283,7 @@ export default function OverlayPriceCheck() {
     if (!itemObj) return;
     setLoading(true);
     setErrorMsg("");
+    setRateLimitSeconds(0);
     setStatusNote("");
     setInspectedKeys([]);
     try {
@@ -249,7 +296,14 @@ export default function OverlayPriceCheck() {
       });
       setResult(res);
     } catch (err) {
-      setErrorMsg(err.message || String(err));
+      const retrySecs = parseRateLimitSeconds(err);
+      if (retrySecs !== null) {
+        setRateLimitSeconds(retrySecs);
+        setErrorMsg("");
+      } else {
+        setRateLimitSeconds(0);
+        setErrorMsg(err.message || String(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -261,7 +315,10 @@ export default function OverlayPriceCheck() {
       setLoading(true);
       setResult(null);
       setErrorMsg("");
+      setRateLimitSeconds(0);
       setStatusNote("");
+      setDisplayCurrency("auto");
+      setCopiedPrice(false);
       setShowHiddenMods(false);
       setShowDetails(false);
       setInspectedKeys([]);
@@ -384,7 +441,33 @@ export default function OverlayPriceCheck() {
             }
           : searchOptions.equipment.dps,
     };
-    const nextOpts = { ...searchOptions, equipment: nextEquipment };
+    const nextOpts = { ...searchOptions, forceBaseType: false, equipment: nextEquipment };
+    setFilters(updated);
+    triggerManualSearch(updated, nextOpts);
+  };
+
+  const applyCraftingBasePreset = () => {
+    setPresetMode("base");
+    const updated = filters.map(f => ({
+      ...f,
+      enabled: f.modType === "implicit" || f.modType === "fractured",
+    }));
+    const nextEquipment = Object.fromEntries(
+      Object.entries(searchOptions.equipment).map(([k, v]) => [
+        k,
+        { ...v, enabled: false },
+      ])
+    );
+    const nextOpts = {
+      ...searchOptions,
+      forceBaseType: true,
+      ilvl: {
+        ...searchOptions.ilvl,
+        enabled: parsedItem?.ilvl !== null && parsedItem?.ilvl !== undefined,
+        min: parsedItem?.ilvl ?? searchOptions.ilvl.min,
+      },
+      equipment: nextEquipment,
+    };
     setFilters(updated);
     triggerManualSearch(updated, nextOpts);
   };
@@ -478,8 +561,68 @@ export default function OverlayPriceCheck() {
     [filters]
   );
 
+  const hasSpecialModTypes = useMemo(
+    () =>
+      filters.some(
+        f =>
+          f.modType === "fractured" ||
+          f.modType === "desecrated" ||
+          f.modType === "crafted"
+      ),
+    [filters]
+  );
+
+  const shownFair = useMemo(
+    () =>
+      resolveDisplayedPrice(
+        result?.prediction?.fair,
+        displayCurrency,
+        game,
+        result?.rates
+      ),
+    [result, displayCurrency, game]
+  );
+  const shownLow = useMemo(
+    () =>
+      resolveDisplayedPrice(
+        result?.prediction?.low,
+        displayCurrency,
+        game,
+        result?.rates
+      ),
+    [result, displayCurrency, game]
+  );
+  const shownHigh = useMemo(
+    () =>
+      resolveDisplayedPrice(
+        result?.prediction?.high,
+        displayCurrency,
+        game,
+        result?.rates
+      ),
+    [result, displayCurrency, game]
+  );
+
+  const handleCopyEstPrice = async () => {
+    if (!shownFair) return;
+    const copyText = formatCopyPriceString(shownFair.amount, shownFair.currency);
+    if (!copyText) return;
+    if (typeof window.poeApi?.copyToClipboard === "function") {
+      await window.poeApi.copyToClipboard(copyText);
+    }
+    setCopiedPrice(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedPrice(false), 1400);
+  };
+
   const rarityColor = getRarityColor(RARITY_TO_FRAME[parsedItem?.rarity] ?? 2);
   const currencyMap = currencyMaps[game] || {};
+  const isUnmodifiable = Boolean(
+    parsedItem?.corrupted ||
+      parsedItem?.mirrored ||
+      parsedItem?.unmodifiable ||
+      parsedItem?.sanctified
+  );
 
   const renderPropRow = (label, valText, enabled, minVal, maxVal, onToggle, onMin, onMax) => (
     <div key={label} className="pk-filter-row">
@@ -508,6 +651,19 @@ export default function OverlayPriceCheck() {
 
   const renderModRow = f => {
     const rollRange = f.rollRange || f.range || parsedItem?.modRollRanges?.[f.text] || null;
+    const rollPct = Number.isFinite(f.rollPct)
+      ? f.rollPct
+      : Number.isFinite(parsedItem?.modRollPcts?.[f.text])
+        ? parsedItem.modRollPcts[f.text]
+        : rollRange && Number.isFinite(f.value)
+          ? computeRollPct(f.value, rollRange)
+          : null;
+    const rollPctClass =
+      rollPct === null ? "" : rollPct >= 80 ? "high" : rollPct >= 40 ? "mid" : "low";
+    const titleParts = [f.text];
+    if (rollRange) titleParts.push(rollRange);
+    if (rollPct !== null) titleParts.push(`(${rollPct}% roll)`);
+    if (f.includedIn) titleParts.push(`— ${f.includedIn}`);
     return (
     <div key={f.statId || `${f.text}-${f._idx}`} className="pk-filter-row">
       <button
@@ -518,11 +674,19 @@ export default function OverlayPriceCheck() {
           )
         }
         className={`pk-mod-btn${f.isPseudo ? " pseudo" : ""}${f.enabled ? " on" : ""}`}
-        title={rollRange ? `${f.text} ${rollRange}` : f.text}
+        title={titleParts.join(" ")}
       >
         {f.tier && <span className={`pk-tier ${tierClass(f.tier)}`}>{f.tier}</span>}
         {rollRange && <span className="pk-roll-range">{rollRange}</span>}
+        {rollPct !== null && (
+          <span className={`pk-roll-pct ${rollPctClass}`}>{rollPct}%</span>
+        )}
         <span className="pk-mod-text">{f.text}</span>
+        {f.includedIn && (
+          <span className="pk-included-hint" title={f.includedIn}>
+            {f.includedIn}
+          </span>
+        )}
       </button>
       <input
         type="number"
@@ -633,10 +797,10 @@ export default function OverlayPriceCheck() {
                   {parsedItem.weaponDps.pDps > 0 ? ` (${parsedItem.weaponDps.pDps}p)` : ""}
                 </span>
               )}
-              {parsedItem.emptyPrefixes > 0 && (
+              {!isUnmodifiable && parsedItem.emptyPrefixes > 0 && (
                 <span className="pk-badge green">{parsedItem.emptyPrefixes} Open P</span>
               )}
-              {parsedItem.emptySuffixes > 0 && (
+              {!isUnmodifiable && parsedItem.emptySuffixes > 0 && (
                 <span className="pk-badge green">{parsedItem.emptySuffixes} Open S</span>
               )}
               {(parsedItem.expeditionWarnings || []).map(w => (
@@ -651,6 +815,11 @@ export default function OverlayPriceCheck() {
           </div>
         )}
 
+        {rateLimitSeconds > 0 && (
+          <div className="pk-rate-limit" role="status">
+            Rate limited — retry in {rateLimitSeconds}s
+          </div>
+        )}
         {errorMsg && <div className="pk-error">{errorMsg}</div>}
         {statusNote && <div className="pk-note">{statusNote}</div>}
 
@@ -681,21 +850,37 @@ export default function OverlayPriceCheck() {
               </>
             )}
 
-            {hiddenFilters.length > 0 && (
-              <div>
-                <button
-                  type="button"
-                  className="pk-link-toggle"
-                  onClick={() => setShowHiddenMods(prev => !prev)}
-                >
-                  <Icon path={showHiddenMods ? ICONS.chevUp : ICONS.chevDown} size={12} />
-                  <span>Show {hiddenFilters.length} Hidden Mod{hiddenFilters.length > 1 ? "s" : ""}</span>
-                </button>
-                {showHiddenMods && (
-                  <div className="pk-filter-list" style={{ marginTop: 3 }}>
-                    {hiddenFilters.map(renderModRow)}
-                  </div>
+            {(hiddenFilters.length > 0 || hasSpecialModTypes) && (
+              <div className="pk-mod-footer">
+                {hiddenFilters.length > 0 ? (
+                  <button
+                    type="button"
+                    className="pk-link-toggle"
+                    onClick={() => setShowHiddenMods(prev => !prev)}
+                  >
+                    <Icon path={showHiddenMods ? ICONS.chevUp : ICONS.chevDown} size={12} />
+                    <span>Show {hiddenFilters.length} Hidden Mod{hiddenFilters.length > 1 ? "s" : ""}</span>
+                  </button>
+                ) : (
+                  <span />
                 )}
+                {hasSpecialModTypes && (
+                  <button
+                    type="button"
+                    className={`pk-mod-type-toggle${searchOptions.exactModTypes !== false ? " exact" : ""}`}
+                    onClick={() =>
+                      updateToolbarOption("exactModTypes", searchOptions.exactModTypes === false)
+                    }
+                    title="Switch whether Fractured, Desecrated, and Crafted mods match their exact stat group or generic Explicit"
+                  >
+                    {searchOptions.exactModTypes !== false ? "Exact Mod Types" : "Match as Explicit"}
+                  </button>
+                )}
+              </div>
+            )}
+            {hiddenFilters.length > 0 && showHiddenMods && (
+              <div className="pk-filter-list" style={{ marginTop: 3 }}>
+                {hiddenFilters.map(renderModRow)}
               </div>
             )}
 
@@ -741,6 +926,14 @@ export default function OverlayPriceCheck() {
                 ))}
                 <button
                   type="button"
+                  onClick={applyCraftingBasePreset}
+                  className={`pk-preset${presetMode === "base" ? " active" : ""}`}
+                  title="Crafting Base: Item Level + Base Type + Implicits/Fractured"
+                >
+                  Base
+                </button>
+                <button
+                  type="button"
                   onClick={() => triggerManualSearch()}
                   className="pk-btn-search"
                 >
@@ -765,15 +958,34 @@ export default function OverlayPriceCheck() {
               <div className="pk-price-row">
                 <span className="pk-price-label">Est. Value</span>
                 <span className="pk-price-label">≈</span>
-                <InlinePrice
-                  amount={result.prediction.fair.amount}
-                  currency={result.prediction.fair.currency}
-                  currencyMap={currencyMap}
-                  large
-                />
+                <button
+                  type="button"
+                  className="pk-copy-price-btn"
+                  onClick={handleCopyEstPrice}
+                  title="Click to copy ~b/o price"
+                >
+                  <InlinePrice
+                    amount={shownFair?.amount ?? result.prediction.fair.amount}
+                    currency={shownFair?.currency ?? result.prediction.fair.currency}
+                    currencyMap={currencyMap}
+                    large
+                  />
+                  {copiedPrice && <span className="pk-copied-pill">Copied!</span>}
+                </button>
+                <select
+                  aria-label="Display currency"
+                  value={displayCurrency}
+                  onChange={e => setDisplayCurrency(e.target.value)}
+                  className="pk-select pk-curr-select"
+                >
+                  <option value="auto">Auto</option>
+                  <option value="exalted">Exalted</option>
+                  <option value="chaos">Chaos</option>
+                  <option value="divine">Divine</option>
+                </select>
               </div>
               <div className="pk-price-sub">
-                Range: <b>{result.prediction.low.display}</b> – <b>{result.prediction.high.display}</b>
+                Range: <b>{shownLow?.display ?? result.prediction.low.display}</b> – <b>{shownHigh?.display ?? result.prediction.high.display}</b>
                 {" · "}
                 <span style={{ color: result.prediction.confidence === "High" ? "#79d498" : "#e2c27e" }}>
                   {result.prediction.confidence}

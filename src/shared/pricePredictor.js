@@ -47,6 +47,31 @@ export const formatBasePrice = (baseAmount, game, rates) => {
   return { amount: rounded, currency: baseCur, display: `${rounded} ${baseCur}` };
 };
 
+export const formatPriceInCurrency = (baseAmount, targetCurrency, game, rates) => {
+  if (!targetCurrency || targetCurrency === "auto") {
+    return formatBasePrice(baseAmount, game, rates);
+  }
+  if (!Number.isFinite(baseAmount) || baseAmount <= 0) {
+    return { amount: 0, currency: targetCurrency, display: "—" };
+  }
+  const cur = String(targetCurrency).trim().toLowerCase();
+  const rate = rates?.[cur] ?? DEFAULT_RATES[game]?.[cur];
+  if (!Number.isFinite(rate) || rate <= 0) {
+    return formatBasePrice(baseAmount, game, rates);
+  }
+  const converted = baseAmount / rate;
+  const rounded = converted < 10 ? Math.round(converted * 10) / 10 : Math.round(converted);
+  return { amount: rounded, currency: cur, display: `${rounded} ${cur}` };
+};
+
+export const formatCopyPriceString = (amount, currency) => {
+  const num = Number(amount);
+  const cur = String(currency || "").trim().toLowerCase();
+  if (!Number.isFinite(num) || num <= 0 || !cur) return "";
+  const rounded = num < 10 ? Math.round(num * 10) / 10 : Math.round(num);
+  return `~b/o ${rounded} ${cur}`;
+};
+
 const getItemFeatures = item => {
   const summary =
     typeof item?.totalEleRes === "number" && typeof item?.maxLife === "number"

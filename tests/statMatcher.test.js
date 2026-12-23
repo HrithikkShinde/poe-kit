@@ -341,4 +341,108 @@ Adds 20 to 40 Fire Damage
       isLocalWeaponDamage: false,
     });
   });
+
+  it("attaches includedIn hints to auto-unchecked local defense/DPS/ele-res mods and rollPct to rolled mods", () => {
+    const index = buildStatIndex([
+      {
+        id: "explicit",
+        entries: [
+          { id: "explicit.stat_es_pct", text: "#% increased Energy Shield" },
+          { id: "explicit.stat_fire", text: "+#% to Fire Resistance" },
+          { id: "explicit.stat_phys", text: "#% increased Physical Damage" },
+        ],
+      },
+      {
+        id: "pseudo",
+        entries: [
+          { id: "pseudo.pseudo_total_elemental_resistance", text: "+#% total Elemental Resistance" },
+        ],
+      },
+    ]);
+
+    const boots = parseClipboardItemText(`Item Class: Boots
+Rarity: Rare
+Spirit Stride
+Expert Silk Slippers
+--------
+Energy Shield: 287 (augmented)
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Resplendent" (Tier: 1) }
+34(30-40)% increased Energy Shield
+{ Suffix Modifier "of the Phoenix" (Tier: 1) }
++40(35-45)% to Fire Resistance`);
+
+    const bootMatches = matchItemModsToStats(boots, index);
+    expect(bootMatches.find(m => m.statId === "explicit.stat_es_pct")).toMatchObject({
+      enabled: false,
+      includedIn: "Included in Energy Shield",
+      rollPct: 40,
+    });
+    expect(bootMatches.find(m => m.statId === "explicit.stat_fire")).toMatchObject({
+      enabled: false,
+      includedIn: "Included in Total Ele Res",
+      rollPct: 50,
+    });
+
+    const bow = parseClipboardItemText(`Item Class: Bows
+Rarity: Rare
+Bramble Horn
+Expert Dualstring Bow
+--------
+Physical Damage: 110-210 (augmented)
+Attacks per Second: 1.50
+--------
+Item Level: 82
+--------
+120% increased Physical Damage`);
+    const bowMatches = matchItemModsToStats(bow, index);
+    expect(bowMatches.find(m => m.statId === "explicit.stat_phys")).toMatchObject({
+      enabled: false,
+      includedIn: "Included in DPS",
+    });
+  });
+
+  it("supports exactModTypes toggle for fractured/crafted/desecrated mods and forceBaseType for Crafting Base", () => {
+    const index = buildStatIndex([
+      {
+        id: "explicit",
+        entries: [{ id: "explicit.stat_life", text: "+# to maximum Life" }],
+      },
+      {
+        id: "fractured",
+        entries: [{ id: "fractured.stat_life", text: "+# to maximum Life" }],
+      },
+    ]);
+
+    const item = parseClipboardItemText(`Item Class: Boots
+Rarity: Rare
+Spirit Stride
+Expert Silk Slippers
+--------
+Item Level: 82
+--------
++80 to maximum Life (fractured)`);
+
+    const matched = matchItemModsToStats(item, index);
+    const lifeMod = matched.find(m => m.text === "+80 to maximum Life");
+    expect(lifeMod.exactStatId).toBe("fractured.stat_life");
+    expect(lifeMod.explicitStatId).toBe("explicit.stat_life");
+
+    const exactQuery = buildTradeSearchQuery(item, matched, {
+      game: "poe2",
+      customFilters: matched,
+      searchOptions: { exactModTypes: true, forceBaseType: true },
+    });
+    expect(exactQuery.query.type).toBe("Expert Silk Slippers");
+    expect(exactQuery.query.stats[0].filters[0].id).toBe("fractured.stat_life");
+
+    const explicitQuery = buildTradeSearchQuery(item, matched, {
+      game: "poe2",
+      customFilters: matched,
+      searchOptions: { exactModTypes: false },
+    });
+    expect(explicitQuery.query.stats[0].filters[0].id).toBe("explicit.stat_life");
+  });
 });

@@ -3,6 +3,8 @@ import {
   parseClipboardItemText,
   detectGameFromItemText,
   itemFromLiveListing,
+  computeRollPct,
+  getAffixCaps,
 } from "../src/shared/itemTextParser.js";
 
 const SAMPLE_POE2_RARE_RING = `Item Class: Rings
@@ -330,5 +332,92 @@ Monsters Penetrate 20% of Elemental Resistances`;
         "Ignore/Penetrate Res",
       ])
     );
+  });
+
+  it("computes roll quality percentile (0-100) including min===max and multi-ranges", () => {
+    expect(computeRollPct(40, "(35-45)")).toBe(50);
+    expect(computeRollPct(45, "(35-45)")).toBe(100);
+    expect(computeRollPct(35, "(35-45)")).toBe(0);
+    expect(computeRollPct(10, "(10-10)")).toBe(100);
+    expect(computeRollPct(99, "(35-45)")).toBe(100);
+    expect(computeRollPct(1, "(35-45)")).toBe(0);
+
+    const raw = `Item Class: Rings
+Rarity: Rare
+Golem Eye
+Ruby Ring
+--------
+Item Level: 81
+--------
+{ Suffix Modifier "of the Phoenix" (Tier: 1) }
++44(35-45)% to Fire Resistance`;
+    const parsed = parseClipboardItemText(raw);
+    expect(parsed.modRollPcts["+44% to Fire Resistance"]).toBe(90);
+  });
+
+  it("applies 2P/2S affix caps for Jewels and Tablets and suppresses open slots on corrupted/mirrored/sanctified items", () => {
+    expect(getAffixCaps("Jewels", "Rare")).toEqual({ maxP: 2, maxS: 2 });
+    expect(getAffixCaps("Tablets", "Rare")).toEqual({ maxP: 2, maxS: 2 });
+    expect(getAffixCaps("Rings", "Rare")).toEqual({ maxP: 3, maxS: 3 });
+    expect(getAffixCaps("Rings", "Magic")).toEqual({ maxP: 1, maxS: 1 });
+
+    const rareJewel = parseClipboardItemText(`Item Class: Jewels
+Rarity: Rare
+Foe Shard
+Ruby
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "Bloodthirsty" (Tier: 1) }
+10% increased Attack Damage
+{ Suffix Modifier "of Zeal" (Tier: 1) }
+5% increased Attack Speed`);
+    expect(rareJewel.emptyPrefixes).toBe(1);
+    expect(rareJewel.emptySuffixes).toBe(1);
+
+    const corruptedRing = parseClipboardItemText(`Item Class: Rings
+Rarity: Rare
+Doom Band
+Ruby Ring
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "Vigorous" (Tier: 1) }
++80 to maximum Life
+--------
+Corrupted`);
+    expect(corruptedRing.corrupted).toBe(true);
+    expect(corruptedRing.emptyPrefixes).toBe(0);
+    expect(corruptedRing.emptySuffixes).toBe(0);
+
+    const mirroredRing = parseClipboardItemText(`Item Class: Rings
+Rarity: Rare
+Mirror Band
+Ruby Ring
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "Vigorous" (Tier: 1) }
++80 to maximum Life
+--------
+Mirrored`);
+    expect(mirroredRing.mirrored).toBe(true);
+    expect(mirroredRing.emptyPrefixes).toBe(0);
+    expect(mirroredRing.emptySuffixes).toBe(0);
+
+    const sanctifiedRing = parseClipboardItemText(`Item Class: Rings
+Rarity: Rare
+Holy Band
+Ruby Ring
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "Vigorous" (Tier: 1) }
++80 to maximum Life
+--------
+Sanctified`);
+    expect(sanctifiedRing.sanctified).toBe(true);
+    expect(sanctifiedRing.emptyPrefixes).toBe(0);
+    expect(sanctifiedRing.emptySuffixes).toBe(0);
   });
 });

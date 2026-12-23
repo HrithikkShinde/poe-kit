@@ -1,3 +1,11 @@
+import { computeRollPct } from "./itemTextParser.js";
+
+const DEFENSE_LABEL_MAP = {
+  armour: "Armour",
+  evasion: "Evasion",
+  energyShield: "Energy Shield",
+};
+
 const ITEM_CLASS_TO_CATEGORY = {
   ring: "accessory.ring",
   rings: "accessory.ring",
@@ -187,6 +195,7 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
   const candidateEntries = [
     ...(parsedItem.explicitMods || []).map(text => ({ text, modType: "explicit" })),
     ...(parsedItem.fracturedMods || []).map(text => ({ text, modType: "fractured" })),
+    ...(parsedItem.desecratedMods || []).map(text => ({ text, modType: "desecrated" })),
     ...(parsedItem.craftedMods || []).map(text => ({ text, modType: "crafted" })),
     ...(parsedItem.implicitMods || []).map(text => ({ text, modType: "implicit" })),
     ...(parsedItem.enchantMods || []).map(text => ({ text, modType: "enchant" })),
@@ -210,14 +219,15 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
           ? "enchant"
           : modType === "fractured"
             ? "fractured"
-            : modType === "crafted"
-              ? "crafted"
-              : "explicit";
+            : modType === "desecrated"
+              ? "desecrated"
+              : modType === "crafted"
+                ? "crafted"
+                : "explicit";
 
-    const chosen =
-      candidates.find(c => c.group === preferredGroup) ||
-      candidates.find(c => c.group === "explicit") ||
-      candidates[0];
+    const exactMatch = candidates.find(c => c.group === preferredGroup);
+    const explicitMatch = candidates.find(c => c.group === "explicit");
+    const chosen = exactMatch || explicitMatch || candidates[0];
     if (seenStatIds.has(chosen.id)) continue;
     seenStatIds.add(chosen.id);
 
@@ -233,17 +243,40 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
       seenStatIds.has("pseudo.pseudo_total_elemental_resistance");
 
     const localDefenseTypes = getLocalDefenseTypes(modText);
-    const isSuppressedLocalDefense =
-      activeDefenseTypes.size > 0 &&
-      localDefenseTypes.some(t => activeDefenseTypes.has(t));
+    const matchedActiveDefenses = localDefenseTypes.filter(t => activeDefenseTypes.has(t));
+    const isSuppressedLocalDefense = matchedActiveDefenses.length > 0;
     const isSuppressedLocalWeapon = hasTopDps && isLocalWeaponDamageMod(modText);
+
+    let includedIn = null;
+    if (isSuppressedLocalDefense) {
+      includedIn = `Included in ${matchedActiveDefenses.map(t => DEFENSE_LABEL_MAP[t] || t).join(" & ")}`;
+    } else if (isSuppressedLocalWeapon) {
+      includedIn = "Included in DPS";
+    } else if (isIndividualEleRes) {
+      includedIn = "Included in Total Ele Res";
+    }
 
     const tier =
       modType === "implicit"
         ? "IMP"
         : modType === "enchant"
           ? "ENC"
-          : parsedItem.modTiers?.[modText] || (modType === "crafted" ? "CRAFT" : null);
+          : parsedItem.modTiers?.[modText] ||
+            (modType === "fractured"
+              ? "FRAC"
+              : modType === "desecrated"
+                ? "DESC"
+                : modType === "crafted"
+                  ? "CRAFT"
+                  : null);
+
+    const rollRange = parsedItem.modRollRanges?.[modText] || null;
+    const rollPct =
+      Number.isFinite(parsedItem.modRollPcts?.[modText])
+        ? parsedItem.modRollPcts[modText]
+        : rollRange && avgVal !== null
+          ? computeRollPct(avgVal, rollRange)
+          : null;
 
     const baseWeight = computeModWeight(modText);
     const weight =
@@ -253,11 +286,15 @@ export const matchItemModsToStats = (parsedItem, statIndex) => {
 
     matched.push({
       statId: chosen.id,
+      exactStatId: (exactMatch || chosen).id,
+      explicitStatId: (explicitMatch || chosen).id,
       text: modText,
       value: avgVal,
       weight,
       tier,
-      rollRange: parsedItem.modRollRanges?.[modText] || null,
+      rollRange,
+      rollPct,
+      includedIn,
       modType,
       isLocalDefense: isSuppressedLocalDefense,
       isLocalWeaponDamage: isSuppressedLocalWeapon,
@@ -307,6 +344,7 @@ export const buildTradeSearchQuery = (
   { game = "poe2", relaxFactor = 0.8, customFilters = null, searchOptions = null } = {}
 ) => {
   const opts = searchOptions || {};
+  const exactModTypes = opts.exactModTypes !== false;
   const filtersToUse = Array.isArray(customFilters)
     ? customFilters.filter(f => f.enabled)
     : matchedStats.filter(f => f.enabled);
@@ -327,8 +365,17 @@ export const buildTradeSearchQuery = (
     if (Number.isFinite(minVal)) value.min = minVal;
     if (Number.isFinite(maxVal)) value.max = maxVal;
 
+    const isSpecialModType =
+      f.modType === "fractured" || f.modType === "desecrated" || f.modType === "crafted";
+    const resolvedStatId =
+      !exactModTypes && isSpecialModType && f.explicitStatId
+        ? f.explicitStatId
+        : exactModTypes && f.exactStatId
+          ? f.exactStatId
+          : f.statId;
+
     return {
-      id: f.statId,
+      id: resolvedStatId,
       value,
       disabled: false,
     };
@@ -352,6 +399,8 @@ export const buildTradeSearchQuery = (
   if (parsedItem?.rarity === "Unique" && parsedItem.name && parsedItem.baseType) {
     query.name = parsedItem.name;
     query.type = parsedItem.baseType;
+  } else if (opts.forceBaseType && (parsedItem?.resolvedBaseType || parsedItem?.baseType)) {
+    query.type = parsedItem.resolvedBaseType || parsedItem.baseType;
   } else if (
     (parsedItem?.rarity === "Currency" ||
       parsedItem?.rarity === "Gem" ||

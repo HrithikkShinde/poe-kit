@@ -961,3 +961,120 @@ html, body, #root {
 @keyframes pk-spin {
   to { transform: rotate(360deg); }
 }
+
+/* Task 010 P1 Parity Styles */
+.pk-rate-limit {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin-bottom: 7px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pk-roll-pct {
+  font-size: 9px;
+  font-weight: 700;
+  font-family: Consolas, ui-monospace, monospace;
+  padding: 0 3px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pk-roll-pct.high {
+  color: #79d498;
+  background: rgba(74, 222, 128, 0.14);
+}
+
+.pk-roll-pct.mid {
+  color: #e7ca88;
+  background: rgba(200, 170, 110, 0.15);
+}
+
+.pk-roll-pct.low {
+  color: #f08080;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.pk-included-hint {
+  margin-left: auto;
+  font-size: 9px;
+  color: #8f8a80;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  padding: 0 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pk-mod-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.pk-mod-type-toggle {
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: #9b958a;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.pk-mod-type-toggle:hover {
+  color: #e7e2d8;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.pk-mod-type-toggle.exact {
+  color: #e7ca88;
+  border-color: rgba(200, 170, 110, 0.42);
+  background: rgba(200, 170, 110, 0.13);
+}
+
+.pk-copy-price-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 90ms ease, border-color 90ms ease;
+}
+
+.pk-copy-price-btn:hover {
+  background: rgba(200, 170, 110, 0.14);
+  border-color: rgba(200, 170, 110, 0.35);
+}
+
+.pk-copied-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #79d498;
+  background: rgba(74, 222, 128, 0.14);
+  border: 1px solid rgba(74, 222, 128, 0.32);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.pk-curr-select {
+  height: 21px;
+  font-size: 10px;
+  padding: 0 4px;
+}
