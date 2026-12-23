@@ -785,6 +785,9 @@ export default function OverlayPriceCheck() {
               {parsedItem.baseTypeResolved && parsedItem.resolvedBaseType && (
                 <span className="pk-badge gold">{parsedItem.resolvedBaseType}</span>
               )}
+              {parsedItem.stackSize > 1 && (
+                <span className="pk-badge gold">Stack ×{parsedItem.stackSize}</span>
+              )}
               {parsedItem.areaLevel !== null && parsedItem.areaLevel !== undefined && (
                 <span className="pk-badge blue">Area Lv {parsedItem.areaLevel}</span>
               )}
@@ -991,7 +994,10 @@ export default function OverlayPriceCheck() {
                   {result.prediction.confidence}
                 </span>
                 {" · "}
-                {result.total} listed
+                {result.currencyRateNote ? result.currencyRateNote : `${result.total} listed`}
+                {result.stackTotal && result.stackSize > 1
+                  ? ` · Stack (×${result.stackSize}): ${result.stackTotal.display}`
+                  : ""}
                 {result.rates?.divine
                   ? ` · 1 Div ≈ ${Math.round(result.rates.divine)} ${game === "poe2" ? "ex" : "c"}`
                   : ""}

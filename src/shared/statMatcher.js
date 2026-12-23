@@ -172,6 +172,13 @@ export const buildStatIndex = statsGroups => {
 
 export const matchItemModsToStats = (parsedItem, statIndex) => {
   if (!parsedItem || !statIndex?.byKey) return [];
+  if (
+    parsedItem.isCurrency ||
+    parsedItem.rarity === "Currency" ||
+    parsedItem.isExpeditionCurrency
+  ) {
+    return [];
+  }
 
   const matched = [];
   const seenStatIds = new Set();
@@ -396,15 +403,18 @@ export const buildTradeSearchQuery = (
     return filters[groupName].filters;
   };
 
+  const isCurrencyItem = Boolean(
+    parsedItem?.isCurrency ||
+      parsedItem?.rarity === "Currency" ||
+      parsedItem?.isExpeditionCurrency
+  );
   if (parsedItem?.rarity === "Unique" && parsedItem.name && parsedItem.baseType) {
     query.name = parsedItem.name;
     query.type = parsedItem.baseType;
   } else if (opts.forceBaseType && (parsedItem?.resolvedBaseType || parsedItem?.baseType)) {
     query.type = parsedItem.resolvedBaseType || parsedItem.baseType;
   } else if (
-    (parsedItem?.rarity === "Currency" ||
-      parsedItem?.rarity === "Gem" ||
-      parsedItem?.isExpeditionCurrency) &&
+    (isCurrencyItem || parsedItem?.rarity === "Gem") &&
     (parsedItem.resolvedBaseType || parsedItem.baseType)
   ) {
     query.type = parsedItem.resolvedBaseType || parsedItem.baseType;
@@ -420,8 +430,13 @@ export const buildTradeSearchQuery = (
     }
   }
 
-  // Property filters: Rarity, iLvl
-  if (opts.rarity && opts.rarity !== "any") {
+  // Property filters: Rarity (omit for Currency — GGG rejects rarity: "currency"), iLvl
+  if (
+    opts.rarity &&
+    opts.rarity !== "any" &&
+    opts.rarity !== "currency" &&
+    !isCurrencyItem
+  ) {
     ensureFilterGroup("type_filters").rarity = { option: opts.rarity };
   }
   if (opts.ilvl?.enabled) {

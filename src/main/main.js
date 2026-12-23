@@ -32,6 +32,7 @@ import { createTrayIconPngBuffer } from "./trayIcon.js";
 import { createUpdateService } from "./autoUpdater.js";
 import {
   itemFromLiveListing,
+  lookupCurrencyRateKey,
   parseClipboardItemText,
 } from "../shared/itemTextParser.js";
 import {
@@ -45,6 +46,7 @@ import {
 } from "../shared/baseTypeResolver.js";
 import { parseListingItem } from "../shared/itemParser.js";
 import {
+  formatBasePrice,
   normalizePriceToBase,
   predictMarketPrice,
 } from "../shared/pricePredictor.js";
@@ -180,7 +182,7 @@ const applyPortableData = loaded => {
     wsManager.removeAll();
     for (const conn of loaded.wsConnections) {
       try {
-        wsManager.addSearch(conn);
+        wsManager.addSearch(conn, { autoConnect: false });
       } catch {
         // Ignore invalid/over-limit entries
       }
@@ -352,7 +354,7 @@ const registerIpcHandlers = () => {
 
     for (const item of valid) {
       try {
-        wsManager.addSearch(item);
+        wsManager.addSearch(item, { autoConnect: false });
         imported += 1;
       } catch {
         skipped += 1;
@@ -630,7 +632,12 @@ const registerIpcHandlers = () => {
         }
       }
 
-      if (!statIndexCache[resolvedGame]) {
+      const isCurrencyItem = Boolean(
+        parsedItem.isCurrency ||
+          parsedItem.rarity === "Currency" ||
+          parsedItem.isExpeditionCurrency
+      );
+      if (!isCurrencyItem && !statIndexCache[resolvedGame]) {
         const statsGroups = await poeApi.fetchStatsData(resolvedGame);
         statIndexCache[resolvedGame] = buildStatIndex(statsGroups);
       }
@@ -645,14 +652,14 @@ const registerIpcHandlers = () => {
       }
 
       let enrichedItem = parsedItem;
-      const isSpecialBaseClass = /(tablet|waystone|logbook|currency|artifact)/i.test(
+      const isSpecialBaseClass = /(tablet|waystone|logbook|currency|essence|rune|soul core|omen|catalyst|distilled|socketable|artifact)/i.test(
         String(parsedItem.itemClass || "")
       );
       if (
         baseTypeIndexCache[resolvedGame] &&
         (parsedItem.rarity === "Magic" ||
           parsedItem.rarity === "Normal" ||
-          parsedItem.rarity === "Currency" ||
+          isCurrencyItem ||
           isSpecialBaseClass)
       ) {
         const canonical = resolveCanonicalBaseType(
@@ -668,10 +675,9 @@ const registerIpcHandlers = () => {
         }
       }
 
-      const matchedStats = matchItemModsToStats(
-        enrichedItem,
-        statIndexCache[resolvedGame]
-      );
+      const matchedStats = isCurrencyItem
+        ? []
+        : matchItemModsToStats(enrichedItem, statIndexCache[resolvedGame]);
 
       return { parsedItem: enrichedItem, matchedStats, game: resolvedGame };
     }
@@ -682,6 +688,12 @@ const registerIpcHandlers = () => {
     async (_event, { game, league, parsedItem, customFilters, searchOptions }) => {
       const targetGame = game === "poe1" ? "poe1" : "poe2";
       const targetLeague = league || "Standard";
+      const isCurrencyItem = Boolean(
+        parsedItem?.isCurrency ||
+          parsedItem?.rarity === "Currency" ||
+          parsedItem?.isExpeditionCurrency
+      );
+      const rates = await currencyRateService.getRates(targetGame, targetLeague);
 
       let queryBody = buildTradeSearchQuery(parsedItem, customFilters || [], {
         game: targetGame,
@@ -690,12 +702,19 @@ const registerIpcHandlers = () => {
         searchOptions,
       });
 
-      let searchRes = await poeApi.searchAndFetchComparables(
-        targetGame,
-        targetLeague,
-        queryBody,
-        { maxItems: 10 }
-      );
+      let searchRes = { queryId: "", total: 0, items: [] };
+      let currencySearchError = null;
+      try {
+        searchRes = await poeApi.searchAndFetchComparables(
+          targetGame,
+          targetLeague,
+          queryBody,
+          { maxItems: 10 }
+        );
+      } catch (err) {
+        if (!isCurrencyItem) throw err;
+        currencySearchError = err;
+      }
 
       let relaxed = false;
       // Auto-relaxation if <3 live listings matched on a Rare item (only when user didn't lock explicit options)
@@ -733,14 +752,52 @@ const registerIpcHandlers = () => {
       }
 
       const parsedComps = searchRes.items.map(parseListingItem);
-      const rates = await currencyRateService.getRates(targetGame, targetLeague);
       const ignoredSellers = store.get(STORE_KEYS.IGNORED_SELLERS, []);
 
-      const prediction = predictMarketPrice(parsedItem, parsedComps, {
+      let prediction = predictMarketPrice(parsedItem, parsedComps, {
         game: targetGame,
         rates,
         ignoredSellers,
       });
+      let currencyRateNote = "";
+      const rateKey = isCurrencyItem
+        ? lookupCurrencyRateKey(parsedItem?.resolvedBaseType || parsedItem?.baseType)
+        : null;
+      const liveUnitBase =
+        rateKey && Number.isFinite(rates?.[rateKey]) && rates[rateKey] > 0
+          ? rates[rateKey]
+          : null;
+
+      if (isCurrencyItem && parsedComps.length === 0 && liveUnitBase !== null) {
+        const formatted = formatBasePrice(liveUnitBase, targetGame, rates);
+        prediction = {
+          ...prediction,
+          fair: { ...formatted, baseAmount: liveUnitBase },
+          low: { ...formatted, baseAmount: liveUnitBase },
+          high: { ...formatted, baseAmount: liveUnitBase },
+          fairBase: liveUnitBase,
+          lowBase: liveUnitBase,
+          highBase: liveUnitBase,
+          confidence: "High",
+          reasons: ["Live currency exchange rate"],
+        };
+        currencyRateNote = "Exchange rate";
+      } else if (isCurrencyItem && parsedComps.length === 0 && currencySearchError) {
+        throw currencySearchError;
+      }
+
+      const stackSize =
+        Number.isFinite(parsedItem?.stackSize) && parsedItem.stackSize > 1
+          ? parsedItem.stackSize
+          : null;
+      const unitBaseForStack =
+        Number.isFinite(prediction?.fairBase) && prediction.fairBase > 0
+          ? prediction.fairBase
+          : liveUnitBase;
+      const stackTotal =
+        stackSize && Number.isFinite(unitBaseForStack) && unitBaseForStack > 0
+          ? formatBasePrice(unitBaseForStack * stackSize, targetGame, rates)
+          : null;
 
       const listedBasePrice = parsedItem?.listedPriceAmount
         ? normalizePriceToBase(
@@ -765,6 +822,9 @@ const registerIpcHandlers = () => {
         tradeUrl,
         listedBasePrice,
         rates,
+        stackSize,
+        stackTotal,
+        currencyRateNote,
         prediction,
       };
     }
@@ -821,7 +881,7 @@ const registerIpcHandlers = () => {
       wsManager.removeAll();
       for (const s of backup.wsConnections) {
         try {
-          wsManager.addSearch(s);
+          wsManager.addSearch(s, { autoConnect: false });
         } catch {
           // Skip invalid or over-limit entries
         }

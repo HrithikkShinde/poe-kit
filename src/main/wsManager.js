@@ -516,7 +516,7 @@ export const createWsManager = ({
     return getPublicSockets();
   };
 
-  const addSearch = ({ name, searchUrl, id }) => {
+  const addSearch = ({ name, searchUrl, id }, { autoConnect = true } = {}) => {
     if (entries.size >= MAX_LIVE_SEARCHES) {
       throw new Error(
         `Maximum of ${MAX_LIVE_SEARCHES} live searches reached (GGG limit).`
@@ -528,6 +528,7 @@ export const createWsManager = ({
       throw new Error(`Invalid Path of Exile 1/2 trade URL: ${searchUrl}`);
     }
 
+    const shouldPause = !autoConnect;
     const entryId = id || crypto.randomUUID();
     const entry = {
       id: entryId,
@@ -536,8 +537,8 @@ export const createWsManager = ({
       game: parsed.game,
       league: decodeURIComponent(parsed.league),
       searchId: parsed.searchId,
-      paused: false,
-      status: "off",
+      paused: shouldPause,
+      status: shouldPause ? "paused" : "off",
       retryCount: 0,
       nextRetryInMs: 0,
       lastCloseCode: null,
@@ -552,7 +553,9 @@ export const createWsManager = ({
 
     entries.set(entryId, entry);
     persistConnections();
-    connect(entryId);
+    if (autoConnect) {
+      connect(entryId);
+    }
     return getPublicSockets();
   };
 

@@ -473,4 +473,54 @@ describe("wsManager", () => {
 
     vi.useRealTimers();
   });
+
+  it("never auto-connects WebSockets when adding with autoConnect: false or calling reconnectAll on paused searches", () => {
+    const createdSockets = [];
+    const WebSocketCtor = function (url, opts) {
+      const ws = new FakeWebSocket(url, opts);
+      createdSockets.push(ws);
+      return ws;
+    };
+    WebSocketCtor.OPEN = 1;
+    WebSocketCtor.CONNECTING = 0;
+    WebSocketCtor.CLOSED = 3;
+
+    const store = makeMemoryStore({
+      poeSessionId: "sess1",
+      wsConnections: [
+        {
+          id: "saved1",
+          name: "Saved Search",
+          searchUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard/OQMzdqQUE",
+        },
+      ],
+    });
+
+    const manager = createWsManager({
+      store,
+      poeApi: {
+        buildWsHeaders: () => ({ Cookie: "POESESSID=sess1" }),
+        buildHeaders: () => ({ Cookie: "POESESSID=sess1" }),
+        fetchItemDetails: vi.fn(async () => []),
+      },
+      WebSocketCtor,
+      connectDelayMs: 0,
+    });
+
+    manager.loadFromStore();
+    manager.addSearch(
+      {
+        id: "synced1",
+        name: "Synced Search",
+        searchUrl: "https://www.pathofexile.com/trade/search/Standard/NK6Ec5",
+      },
+      { autoConnect: false }
+    );
+    manager.reconnectAll();
+
+    const sockets = manager.getPublicSockets();
+    expect(sockets).toHaveLength(2);
+    expect(sockets.every(s => s.paused === true && s.status === "paused")).toBe(true);
+    expect(createdSockets).toHaveLength(0);
+  });
 });

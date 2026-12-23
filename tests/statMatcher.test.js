@@ -445,4 +445,22 @@ Item Level: 82
     });
     expect(explicitQuery.query.stats[0].filters[0].id).toBe("explicit.stat_life");
   });
+
+  it("skips mod matching and omits rarity:currency filter for Currency/Stackable items", () => {
+    const index = buildStatIndex(MOCK_STATS_RESPONSE);
+    const exalted = parseClipboardItemText(`Item Class: Stackable Currency
+Rarity: Currency
+Exalted Orb
+--------
+Stack Size: 15/20`);
+
+    expect(matchItemModsToStats(exalted, index)).toEqual([]);
+
+    const query = buildTradeSearchQuery(exalted, [], {
+      game: "poe2",
+      searchOptions: { rarity: "currency" },
+    });
+    expect(query.query.type).toBe("Exalted Orb");
+    expect(query.query.filters?.type_filters?.filters?.rarity).toBeUndefined();
+  });
 });

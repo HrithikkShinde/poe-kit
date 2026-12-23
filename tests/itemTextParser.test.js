@@ -420,4 +420,42 @@ Sanctified`);
     expect(sanctifiedRing.emptyPrefixes).toBe(0);
     expect(sanctifiedRing.emptySuffixes).toBe(0);
   });
+
+  it("parses PoE 2 and PoE 1 Currency/Stackable items with stackSize and isCurrency", () => {
+    const poe2Currency = parseClipboardItemText(`Item Class: Stackable Currency
+Rarity: Currency
+Exalted Orb
+--------
+Stack Size: 12/20
+--------
+Augments a rare item with a new random modifier`);
+    expect(poe2Currency).not.toBeNull();
+    expect(poe2Currency.rarity).toBe("Currency");
+    expect(poe2Currency.isCurrency).toBe(true);
+    expect(poe2Currency.itemName).toBe("Exalted Orb");
+    expect(poe2Currency.baseType).toBe("Exalted Orb");
+    expect(poe2Currency.stackSize).toBe(12);
+    expect(poe2Currency.stackMax).toBe(20);
+
+    const poe1Divine = parseClipboardItemText(`Item Class: Stackable Currency
+Rarity: Currency
+Divine Orb
+--------
+Stack Size: 3/20
+--------
+Randomises the values of the random modifiers on an item`);
+    expect(poe1Divine.isCurrency).toBe(true);
+    expect(poe1Divine.itemName).toBe("Divine Orb");
+    expect(poe1Divine.stackSize).toBe(3);
+    expect(poe1Divine.stackMax).toBe(20);
+
+    const rune = parseClipboardItemText(`Item Class: Socketable
+Rarity: Currency
+Iron Rune
+--------
+Stack Size: 5/10`);
+    expect(rune.isCurrency).toBe(true);
+    expect(rune.stackSize).toBe(5);
+    expect(rune.stackMax).toBe(10);
+  });
 });

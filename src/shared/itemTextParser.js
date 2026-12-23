@@ -224,6 +224,37 @@ const EXPEDITION_FACTION_PATTERNS = [
 const EXPEDITION_CURRENCY_RE =
   /^(?:(?:Lesser|Greater|Grand|Exceptional)\s+)?(?:Broken Circle|Black Scythe|Order|Sun)\s+Artifact$|^Exotic Coinage$|^Astragali$|^Burial Medallion$|^Scrap Metal$/i;
 
+const CURRENCY_CLASS_RE =
+  /\b(currency|stackable currency|essence|essences|rune|runes|soul core|soul cores|omen|omens|catalyst|catalysts|distilled|socketable|socketables|artifact|artifacts)\b/i;
+
+export const CURRENCY_NAME_TO_RATE_KEY = {
+  "exalted orb": "exalted",
+  "chaos orb": "chaos",
+  "divine orb": "divine",
+  "mirror of kalandra": "mirror",
+  "vaal orb": "vaal",
+  "orb of alchemy": "alch",
+  "regal orb": "regal",
+  "orb of annulment": "annul",
+  "orb of chance": "chance",
+  "orb of augmentation": "aug",
+  "orb of transmutation": "transmute"
+};
+
+export const lookupCurrencyRateKey = baseType => {
+  const key = String(baseType || "").trim().toLowerCase();
+  return CURRENCY_NAME_TO_RATE_KEY[key] || null;
+};
+
+export const parseStackSizeLine = line => {
+  const m = String(line || "").match(/^Stack Size:\s*([\d,]+)(?:\s*\/\s*([\d,]+))?/i);
+  if (!m) return null;
+  const current = Number(m[1].replace(/,/g, ""));
+  const max = m[2] ? Number(m[2].replace(/,/g, "")) : null;
+  if (!Number.isFinite(current) || current < 0) return null;
+  return { current, max: Number.isFinite(max) ? max : null };
+};
+
 export const detectExpeditionHazards = allMods => {
   const mods = Array.isArray(allMods) ? allMods : [];
   const found = [];
@@ -361,6 +392,8 @@ export const parseClipboardItemText = rawText => {
   let ilvl = null;
   let areaLevel = null;
   let reqLevel = null;
+  let stackSize = null;
+  let stackMax = null;
   let corrupted = false;
   let mirrored = false;
   let unmodifiable = false;
@@ -415,6 +448,12 @@ export const parseClipboardItemText = rawText => {
         continue;
       }
 
+      const stackM = parseStackSizeLine(line);
+      if (stackM) {
+        stackSize = stackM.current;
+        stackMax = stackM.max;
+        continue;
+      }
       const ilvlM = line.match(/^Item Level:\s*(\d+)/i);
       if (ilvlM) {
         ilvl = Number(ilvlM[1]);
@@ -569,6 +608,11 @@ export const parseClipboardItemText = rawText => {
       : null;
 
   const isExpeditionCurrency = EXPEDITION_CURRENCY_RE.test(baseType);
+  const isCurrency =
+    rarity.toLowerCase() === "currency" ||
+    isExpeditionCurrency ||
+    CURRENCY_CLASS_RE.test(itemClass) ||
+    Boolean(lookupCurrencyRateKey(baseType));
   const isExpedition =
     isExpeditionCurrency ||
     /expedition/i.test(itemClass) ||
@@ -582,13 +626,16 @@ export const parseClipboardItemText = rawText => {
   return {
     rawText: normalized,
     itemClass,
-    rarity,
+    rarity: isCurrency && rarity === "Normal" && !isExpeditionCurrency ? "Currency" : rarity,
     name,
+    itemName: name || baseType || "Unknown Item",
     baseType,
     itemTitle: [name, baseType].filter(Boolean).join(" ") || "Unknown Item",
     ilvl,
     areaLevel,
     reqLevel,
+    stackSize,
+    stackMax,
     corrupted,
     mirrored,
     unmodifiable,
@@ -598,6 +645,7 @@ export const parseClipboardItemText = rawText => {
     energyShield,
     spiritBase,
     weaponDps,
+    isCurrency,
     isExpedition,
     isExpeditionCurrency,
     expeditionFactions,
